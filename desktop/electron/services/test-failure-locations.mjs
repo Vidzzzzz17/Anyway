@@ -16,8 +16,18 @@ function relativeAllowed(root, target) {
 export async function testFailureLocations(root, output) {
   const result = [];
   const seen = new Set();
+  let tapStackIndent = null;
   for (const row of output.slice(-65536).split(/\r?\n/)) {
-    const entry = row.replace(ansi, "").match(/^\s*(?:#\s*)?at[ \t]+(.{1,2048})$/)?.[1];
+    const clean = row.replace(ansi, "").replace(/^[ \t]*#[ \t]?/, "");
+    const indentation = clean.match(/^[ \t]*/)[0].length;
+    if (/^stack:[ \t]*\|[+-]?[ \t]*$/.test(clean.trim())) {
+      tapStackIndent = indentation;
+      continue;
+    }
+    if (clean.trim() && tapStackIndent !== null && indentation <= tapStackIndent) tapStackIndent = null;
+    // Node's TAP reporter strips "at" from frames inside its indented stack block.
+    const entry = clean.match(/^\s*at[ \t]+(.{1,2048})$/)?.[1]
+      ?? (tapStackIndent !== null && indentation > tapStackIndent && clean.length <= 2048 ? clean.trim() : null);
     if (!entry) continue;
     const inner = entry.endsWith(")") ? entry.slice(entry.indexOf(" (") + 2, -1) : entry;
     const match = inner.match(/^(.+):([1-9]\d{0,6}):([1-9]\d{0,6})$/);

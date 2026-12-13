@@ -36,3 +36,16 @@ test("leaves external, generated, remote and missing stack paths inert", async (
   if (linked) frames.push(pathToFileURL(path.join(alias,"no.js")).href+":1:1");
   assert.deepEqual(await testFailureLocations(root, frames.map(frame=>"    at "+frame).join("\n")),[]);
 });
+
+test("recognizes standard Node TAP stack entries without an at prefix", async (t) => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-tap-frames-"));
+  t.after(() => fs.rm(tmp, {recursive:true,force:true}));
+  const root = await fs.realpath(tmp);
+  const target = path.join(root, "test.mjs");
+  await fs.writeFile(target, "test('demo', () => assert.fail());\n");
+  const frame = "TestContext.<anonymous> (" + pathToFileURL(target).href + ":1:20)";
+  const output = ["not ok 1 - demo", "  stack: |-", "    "+frame, "    Test.run (node:internal/test_runner/test:1:1)", "  ...", "    "+frame].join("\n");
+  assert.deepEqual(await testFailureLocations(root,output), [
+    { path: target, relative: "test.mjs", line: 1, column: 20, text: "" },
+  ]);
+});
