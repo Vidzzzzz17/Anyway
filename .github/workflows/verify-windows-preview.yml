@@ -1,0 +1,58 @@
+name: Verify Anyway Windows preview
+
+on:
+  push:
+    branches: [release/anyway-windows-preview]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  installed-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check source build identity
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api repos/${{ github.repository }}/actions/runs/48355097451 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne '1e6a3ccb3440b5b24f4aed7f948445604e84f114' -or $run.conclusion -ne 'success') {
+            throw 'Expected successful source build was not found.'
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: anyway-windows
+          run-id: 48355097451
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: windows
+      - name: Install and launch the actual release executable
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'windows/Anyway-Setup-0.1.0-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'NotSigned') { throw 'Unexpected signer status' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'AnywayPreviewInstall'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'NSIS installation failed or timed out' }
+          $app = Get-Item -LiteralPath (Join-Path $installDir 'Anyway.exe')
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_USER_DATA = Join-Path $env:RUNNER_TEMP 'AnywayPreviewProfile'
+          New-Item -ItemType Directory -Path $env:ANYWAY_USER_DATA | Out-Null
+          $proc = Start-Process -FilePath $app.FullName -WindowStyle Hidden -PassThru -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput stdout.txt -RedirectStandardError stderr.txt
+          if (-not $proc.WaitForExit(60000)) { throw 'Installed app smoke timed out' }
+          Get-Content stdout.txt; Get-Content stderr.txt
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath 'artifacts/smoke.png')) { throw 'Installed app did not render' }
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii windows/SHA256SUMS.txt
+          Get-Content windows/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anyway-windows-verified
+          path: |
+            windows/Anyway-Setup-0.1.0-x64.exe
+            windows/SHA256SUMS.txt
+          if-no-files-found: error
+
