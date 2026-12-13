@@ -66,3 +66,39 @@ test("completion strips a code fence and remains bounded to three lines", () => 
   assert.equal(sanitizeTabCompletion(ticks + "ts\n  one\ntwo\nthree\nfour\n" + ticks), "  one\ntwo\nthree");
   assert.equal(sanitizeTabCompletion("x".repeat(500)).length, 300);
 });
+
+test("a project suggestion bypasses debounce and provider, and still cancels with the snapshot", async () => {
+  let modelCalls = 0;
+  const painted = [];
+  const queue = new TabCompletionQueue(async () => { modelCalls++; return "cloud"; }, (_ctx, text) => painted.push(text), 20);
+  queue.schedule({ prefix: "cancelled", suffix: "" }, "old");
+  queue.cancel();
+  queue.schedule({ prefix: "locally matched", suffix: "" }, "odule");
+  assert.equal(painted.length, 0);
+  await Promise.resolve(); // Only one microtask, versus the normal model idle timer.
+  assert.deepEqual(painted, ["odule"]);
+  queue.schedule({ prefix: "exactly matched", suffix: "" }, "");
+  await delay(35);
+  assert.equal(modelCalls, 0);
+  assert.deepEqual(painted, ["odule"]);
+});
+
+test("project import tails use only unique sibling paths from the current workspace", async () => {
+  const { projectImportTail } = await import("../src/project-tab.ts");
+  const root = "C:\\Work\\Repo";
+  const file = "c:\\Work\\Repo\\src\\pages\\consumer.ts";
+  const paths = ["src/pages/consumer.ts", "src/helpers.ts", "src/pages/local.ts", "src/pages/known.tsx", "outside/local.ts"];
+  const suggest = (line, after = "", entries = paths) => projectImportTail(root, file, entries, line, after);
+  assert.equal(suggest("import { help } from '../hel"), "pers");
+  assert.equal(suggest('export { known } from "./kno', '"'), "wn");
+  assert.equal(suggest("import './lo"), "cal");
+  assert.equal(suggest("import './local"), "");
+  assert.equal(suggest("import './local.t"), "s");
+  assert.equal(suggest("import './lo", "", [...paths, "src/pages/local.jsx"]), null);
+  assert.equal(suggest("import '../../../hel"), null);
+  assert.equal(suggest("import 'not-a-relative-specifier"), null);
+  assert.equal(suggest("const s = \"import './lo"), null);
+  assert.equal(suggest("import './lo", "'"), "cal");
+  assert.equal(suggest("import './lo", '"'), null);
+  assert.equal(projectImportTail("D:/Other", file, paths, "import './lo", ""), null);
+});

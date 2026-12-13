@@ -16,6 +16,9 @@ const revised = 'export const CANDIDATE = "after";' + '\n';
 const revised2 = 'export const LABEL_TEST = "after";' + '\n';
 writeFileSync(file('sample.ts'), original);
 writeFileSync(file('second.ts'), second);
+writeFileSync(file('module-consumer.ts'), '');
+mkdirSync(file('modules'));
+writeFileSync(file('modules/local-helper.ts'), 'export const moduleProbe = true;\n');
 writeFileSync(file('tab.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
@@ -53,6 +56,8 @@ const mock = createServer(async (req,res) => {
     if(system.includes('code completion engine')) {
       seen.push('completion');
       const before = input.before.trim();
+      if (input.file === 'module-consumer.ts') seen.push('project-source-reached-provider');
+
       if (before.endsWith('const old =') || before.endsWith('const esc =')) {
         const label = before.endsWith('const old =') ? 'old' : 'escape';
         seen.push(label+'-started');
@@ -280,6 +285,36 @@ try {
     await click('.terminal-run');
     await until(()=>val('/^ANYWAY_TERMINAL_OK\\r?$/m.test(document.querySelector(".terminal-output")?.textContent??"")'),'no actual output line');
   });
+  await phase('Workspace import Tab renders immediately without sending context to the provider',async()=>{
+    await key('j','KeyJ',74,2); // Close the fixture's terminal.
+    await key('e','KeyE',69,10);
+    await open('module-consumer.ts'); await editor();
+    await val(`window.projectTabLatency = new Promise(resolve => {
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        const ghost = document.querySelector('.cm-ghost[data-source="project"]');
+        if (ghost) { observer.disconnect(); resolve({ text: ghost.textContent, ms: performance.now() - start }); }
+      });
+      observer.observe(document.querySelector('.cm-content'), { childList: true, subtree: true });
+      setTimeout(() => { observer.disconnect(); resolve(null); }, 1500);
+    }); true`);
+    await cmd('Input.insertText',{text:"import { moduleProbe } from './modules/local-he"});
+    const observed = await val('window.projectTabLatency');
+    assert.equal(observed?.text,'lper');
+    console.log('Project path ghost visible after '+Math.round(observed.ms)+'ms including DevTools typing; no model wait');
+    await delay(600);
+    assert.equal(seen.includes('project-source-reached-provider'),false);
+    assert.equal(readFileSync(file('module-consumer.ts'),'utf8'),'');
+    assert(await has('.cm-ghost[data-source="project"]'), 'local ghost disappeared before manual acceptance');
+    await key('Tab','Tab',9);
+    await cmd('Input.insertText',{text:"';"});
+    await key('s','KeyS',83,2);
+    const expected = "import { moduleProbe } from './modules/local-helper';";
+    assert.equal(await val('document.querySelector(".cm-content").textContent'), expected, 'unexpected buffer after accepting local ghost');
+    await fresh('module-consumer.ts',expected);
+    await delay(600);
+    assert.equal(seen.includes('project-source-reached-provider'),false);
+  });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==13)process.exitCode=1;
+  if(checks.length!==14)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}

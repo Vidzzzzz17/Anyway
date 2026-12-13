@@ -21,10 +21,18 @@ export class TabCompletionQueue<T extends TabContext> {
     this.idleMs = idleMs;
   }
 
-  schedule(context: T) {
+  schedule(context: T, local: string | null = null) {
     this.cancel();
     const next = new AbortController();
     this.work = next;
+    if (local !== null) {
+      queueMicrotask(() => {
+        if (this.work !== next || next.signal.aborted) return;
+        this.work = null;
+        if (local) this.show(context, local);
+      });
+      return;
+    }
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.complete(context, next);
