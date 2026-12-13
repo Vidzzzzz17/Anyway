@@ -39,16 +39,24 @@ export type SymbolLocation = {
   line: number;
   column: number;
   text: string;
-  kind: "definition" | "reference";
+  kind: "definition" | "reference" | "rename";
+  spelling?: string;
+  prefix?: string;
+  suffix?: string;
 };
 export type SymbolLookup = {
   definitions: SymbolLocation[];
   references: SymbolLocation[];
   filesScanned: number;
   limited: boolean;
+  mode: "compiler" | "name";
+  renameLocations: SymbolLocation[];
+  renameReason: string;
 };
-export type SymbolRequest = { symbol: string; activePath?: string; buffer?: string };
-export type NavigationKind = "definition" | "reference";
+export type SymbolPosition = { symbol: string; line: number; column: number };
+export type NavigationKind = "definition" | "reference" | "rename";
+export type SymbolRequest = { symbol: string; activePath?: string; buffer?: string;
+  line?: number; column?: number; kind?: NavigationKind; };
 
 export type SearchResult = { path: string; relative: string; line: number; text: string };
 

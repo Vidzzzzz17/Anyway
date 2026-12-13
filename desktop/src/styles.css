@@ -3097,3 +3097,18 @@ button.status-item:hover {
 .symbol-navigation-results button code, .symbol-navigation-result-file span {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
 }
+
+.symbol-rename-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.symbol-rename-field input {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 8px;
+  color: var(--text);
+  background: var(--panel-soft);
+}
+.symbol-rename-change { color: var(--accent-text); }
