@@ -126,6 +126,17 @@ export type ProjectTestResult = {
   locations: ProjectTestLocation[];
 };
 
+export type DebugAction = "continue" | "step-over" | "step-in" | "step-out";
+export type DebugPreview = { token: string; file: string; workspace: string; line: number };
+export type DebugFrame = { name: string; path: string | null; line: number; column: number };
+export type DebugState = {
+  id: string;
+  status: "starting" | "running" | "paused" | "stopping" | "finished" | "stopped" | "error";
+  frames: DebugFrame[];
+  output: string;
+  message: string | null;
+};
+
 type Unsubscribe = () => void;
 
 export type AnywayApi = {
@@ -170,6 +181,13 @@ export type AnywayApi = {
     stop: () => Promise<{ stopped: boolean }>;
     onData: (callback: (data: TermData) => void) => Unsubscribe;
     onExit: (callback: (data: TermExit) => void) => Unsubscribe;
+  };
+  debug: {
+    preview: (file: string, line: number) => Promise<DebugPreview>;
+    start: (token: string) => Promise<{ id: string }>;
+    step: (id: string, action: DebugAction) => Promise<void>;
+    stop: () => Promise<boolean>;
+    onState: (callback: (state: DebugState) => void) => Unsubscribe;
   };
   projectTest: {
     preview: () => Promise<ProjectTestPreview>;

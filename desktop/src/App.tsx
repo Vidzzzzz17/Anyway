@@ -27,6 +27,7 @@ import { CodeEditor } from "./components/CodeEditor";
 import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
 import { DiffView } from "./components/DiffView";
 import { NewEntryDialog } from "./components/NewEntryDialog";
+import { ProjectDebugDialog } from "./components/ProjectDebugDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { SettingsPage } from "./components/SettingsPage";
@@ -89,6 +90,7 @@ export default function App() {
   const [view, setView] = useState<SidebarView>("files");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [debugFile, setDebugFile] = useState<string | null>(null);
   const [projectTestOpen, setProjectTestOpen] = useState(false);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
@@ -1023,6 +1025,11 @@ export default function App() {
           onSelect: () => setProjectTestOpen(true),
         },
         {
+          label: "Debug saved JavaScript file…",
+          disabled: !root || !active || active.content !== active.saved || !/\.(?:js|mjs|cjs)$/i.test(active.path) || terminalRunning || !!debugFile,
+          onSelect: () => { if (active) setDebugFile(active.path); },
+        },
+        {
           label: "Run Build (npm run build)",
           disabled: !root || terminalRunning,
           onSelect: () => {
@@ -1200,7 +1207,7 @@ export default function App() {
     return relative.split(/[\\/]/).filter(Boolean);
   }, [active, root]);
 
-  if (settingsOpen && settings) {
+  if (settingsOpen && settings && !debugFile) {
     return (
       <div className="app">
         <TitleBar
@@ -1488,6 +1495,18 @@ export default function App() {
             throw new Error("The reported location no longer exists. Rerun the test to refresh it.");
           setProjectTestOpen(false);
           await jumpToSymbol({ ...frame, kind: "reference" }, line.slice(frame.column - 1, frame.column));
+        }} />
+      ) : null}
+      {debugFile ? (
+        <ProjectDebugDialog file={debugFile} onClose={() => setDebugFile(null)} onFrame={async (frame) => {
+          if (!frame.path) return;
+          const file = frame.path;
+          const tab = tabsRef.current.find((item) => api.platform === "win32" ? item.path.toLowerCase() === file.toLowerCase() : item.path === file);
+          if (tab && tab.content !== tab.saved) throw new Error("This file has unsaved edits.");
+          const snapshot = await api.fs.readSymbolTarget(file);
+          const line = snapshot.content.split(/\r?\n/)[frame.line - 1];
+          if (line === undefined || frame.column > line.length + 1) throw new Error("The paused source location is no longer available.");
+          await jumpToSymbol({ path: file, relative: baseName(file), line: frame.line, column: frame.column, text: "", kind: "reference" }, line.slice(frame.column - 1, frame.column));
         }} />
       ) : null}
       <NewEntryDialog

@@ -7,6 +7,7 @@ import { readNavigationTarget, searchSymbols } from "./services/symbol-navigatio
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
 import { ProjectTestRunner } from "./services/project-test.mjs";
+import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 
@@ -16,6 +17,7 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 let mainWindow = null;
 const projectTests = new ProjectTestRunner(files.getRoot);
+const debuggerSession = new ProjectDebugger(files.getRoot);
 
 app.setAppUserModelId("com.anyway.editor");
 
@@ -93,11 +95,13 @@ function registerIpc(win) {
   }));
 
   handle("dialog:openFolder", async () => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
     const opened = await files.chooseFolder(win);
     if (opened) settings.touchFolder(opened.root);
     return opened;
   });
   handle("dialog:openFolderAt", async (dir) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
     if (!dir || !fs.existsSync(dir)) throw new Error("That folder no longer exists.");
     const opened = await files.openFolderAt(dir);
     settings.touchFolder(opened.root);
@@ -132,6 +136,7 @@ function registerIpc(win) {
   handle("git:commit", (message) => git.commit(message));
 
   handle("term:run", (command) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a terminal command.");
     if (projectTests.isRunning()) throw new Error("Stop the project test before starting a terminal command.");
     terminal.setTerminalSender(win.webContents);
     return terminal.run(command);
@@ -142,10 +147,26 @@ function registerIpc(win) {
   win.webContents.once("destroyed", () => projectTests.dispose(testOwner));
   handle("project-test:preview", (event) => projectTests.preview(event.sender.id));
   handle("project-test:run", (token, event) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a project test.");
     if (terminal.isRunning()) throw new Error("Stop the running terminal command before starting project tests.");
     return projectTests.run(event.sender.id, token);
   });
   handle("project-test:cancel", (event) => projectTests.stop(event.sender.id));
+
+  const debugOwner = testOwner;
+  win.webContents.once("destroyed", () => debuggerSession.dispose(debugOwner));
+  win.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) debuggerSession.dispose(debugOwner);
+  });
+  win.webContents.on("render-process-gone", () => debuggerSession.dispose(debugOwner));
+  handle("debug:preview", (file, line, event) => debuggerSession.preview(event.sender.id, file, line));
+  handle("debug:start", (token, event) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error("Open the main editor to debug.");
+    if (terminal.isRunning() || projectTests.isRunning()) throw new Error("Stop the running command or test before debugging.");
+    return debuggerSession.start(event.sender.id, token, (state) => send("debug:state", state));
+  });
+  handle("debug:step", (id, action, event) => debuggerSession.step(event.sender.id, id, action));
+  handle("debug:stop", (event) => debuggerSession.stop(event.sender.id));
 
   handle("ai:propose", (payload) => ai.propose(payload));
   handle("ai:agent", (payload, event) =>
@@ -412,6 +433,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  debuggerSession.dispose();
   projectTests.dispose();
   terminal.dispose();
 });
