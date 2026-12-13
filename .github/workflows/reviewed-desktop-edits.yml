@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
   push:
-    branches: [fix/desktop-reviewed-diffs]
+    branches: [fix/desktop-reviewed-diffs, release/prepare-anyway-windows-0.1.1]
 
 permissions:
   contents: read
@@ -40,3 +40,29 @@ jobs:
           $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
           if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
           node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')
+      - name: Hash the tested candidate
+        if: github.ref_name == 'release/prepare-anyway-windows-0.1.1'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.1-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signer status' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii 'desktop/release/SHA256SUMS.txt'
+          @{
+            version = '0.1.1'
+            source_commit = $env:GITHUB_SHA
+            workflow_run = $env:GITHUB_RUN_ID
+            artifact = $file.Name
+            sha256 = $sha
+            signature = 'unsigned'
+          } | ConvertTo-Json | Set-Content -Encoding ascii 'desktop/release/BUILD-PROVENANCE.json'
+          Get-Content 'desktop/release/SHA256SUMS.txt'
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'release/prepare-anyway-windows-0.1.1'
+        with:
+          name: anyway-0.1.1-windows-candidate
+          path: |
+            desktop/release/Anyway-Setup-0.1.1-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+          if-no-files-found: error
