@@ -1,0 +1,127 @@
+name: Anyway Windows 0.1.3 candidate
+
+on:
+  push:
+    branches: [release/prepare-anyway-windows-0.1.3]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  windows-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      BASE_SHA: 3ac6d5fdc745b0da554de9bccbae1a3b1295dcd9
+      REVIEW_RUN: '49143562944'
+      SYMBOL_RUN: '49143562931'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Prove the version-only change comes from the verified parent
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ((git rev-parse HEAD^) -ne $env:BASE_SHA) { throw 'Candidate parent did not match the reviewed combined source' }
+          $changes = @(git diff --name-only HEAD^ HEAD | Sort-Object)
+          $expected = @('.github/workflows/windows-013-candidate.yml','desktop/package-lock.json','desktop/package.json')
+          if (Compare-Object $changes $expected) { throw 'Candidate contains an unexpected change' }
+          foreach ($id in @($env:REVIEW_RUN,$env:SYMBOL_RUN)) {
+            $run = gh api repos/$env:GITHUB_REPOSITORY/actions/runs/$id | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne $env:BASE_SHA -or $run.conclusion -ne 'success') {
+              throw "Parent check $id did not pass for the exact candidate parent"
+            }
+          }
+          $pkg=Get-Content desktop/package.json -Raw | ConvertFrom-Json -AsHashtable
+          $lock=Get-Content desktop/package-lock.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($pkg.version -ne '0.1.3' -or $lock.version -ne '0.1.3' -or $lock.packages[''].version -ne '0.1.3') {
+            throw 'Package and lockfile version did not match 0.1.3'
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - name: Run all desktop unit tests
+        shell: pwsh
+        run: |
+          $tests = @(Get-ChildItem -LiteralPath desktop/tests -Filter '*.test.mjs' | ForEach-Object { $_.FullName })
+          if ($tests.Count -lt 5) { throw 'Desktop test files are missing' }
+          node --experimental-strip-types --test @tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+      - run: npx electron-builder --win nsis --publish never
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify exact package and run both installed regressions
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.3-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'NotSigned') { throw 'Unexpected installer signature' }
+          $before = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $dest = Join-Path $env:RUNNER_TEMP 'Anyway013Install'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'NSIS installation failed' }
+          $exe = Get-Item -LiteralPath (Join-Path $dest 'Anyway.exe')
+          if ($exe.VersionInfo.ProductVersion -notmatch '^0\.1\.3(?:\.0)?$') {
+            throw "Unexpected installed product version $($exe.VersionInfo.ProductVersion)"
+          }
+          node .github/anyway-reviewed-desktop.mjs $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Reviewed edit regression failed on the installed EXE' }
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'anyway-013-symbol-fixture'
+          $data = Join-Path $env:RUNNER_TEMP 'anyway-013-symbol-profile'
+          New-Item -ItemType Directory -Path $fixture, $data -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $fixture 'usage.ts') -Value 'fromApi();' -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $fixture 'source.ts') -Value @('','', 'export function fromApi() { return 42; }') -Encoding utf8
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_SMOKE_NAVIGATION = '1'
+          $env:ANYWAY_SMOKE_FOLDER = $fixture
+          $env:ANYWAY_USER_DATA = $data
+          $out=Join-Path $env:RUNNER_TEMP 'anyway-013-symbol.log'
+          $err=Join-Path $env:RUNNER_TEMP 'anyway-013-symbol.err'
+          $nav = Start-Process -FilePath $exe.FullName -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -WindowStyle Hidden -PassThru
+          if (-not $nav.WaitForExit(70000)) {
+            Stop-Process -Id $nav.Id -Force -ErrorAction SilentlyContinue
+            throw 'Installed symbol navigation timed out'
+          }
+          Get-Content $out; Get-Content $err
+          if ($nav.ExitCode -ne 0 -or (Get-Content $out -Raw) -notmatch 'Symbol navigation smoke: F12 jumped to definition; reference panel returned to usage.ts:1:1') {
+            throw 'Installed F12/reference regression failed'
+          }
+
+          $after = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($before -cne $after) { throw 'Installer bytes changed during verification' }
+          "$after  $($installer.Name)" | Set-Content -Encoding ascii 'desktop/release/SHA256SUMS.txt'
+          @{
+            artifact = $installer.Name
+            size_bytes = $installer.Length
+            version = '0.1.3'
+            source_commit = $env:GITHUB_SHA
+            desktop_tree = (git rev-parse HEAD:desktop)
+            reviewed_parent = $env:BASE_SHA
+            parent_reviewed_run = $env:REVIEW_RUN
+            parent_navigation_run = $env:SYMBOL_RUN
+            workflow_run = $env:GITHUB_RUN_ID
+            signature = 'unsigned'
+            sha256 = $after
+          } | ConvertTo-Json | Set-Content -Encoding ascii 'desktop/release/BUILD-PROVENANCE.json'
+          Get-Content 'desktop/release/BUILD-PROVENANCE.json'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anyway-0.1.3-windows-candidate
+          retention-days: 7
+          path: |
+            desktop/release/Anyway-Setup-0.1.3-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+          if-no-files-found: error

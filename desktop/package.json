@@ -1,7 +1,7 @@
 {
   "name": "anyway-desktop",
   "productName": "Anyway",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Anyway — a review-first AI coding app for Windows",
   "author": "Substrate",
