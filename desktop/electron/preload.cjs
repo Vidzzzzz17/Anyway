@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld("anyway", {
     agent: (payload) => invoke("ai:agent", payload),
     test: (payload) => invoke("ai:test", payload),
     complete: (payload) => invoke("ai:complete", payload),
+    cancelCompletion: (requestId) => invoke("ai:cancelCompletion", requestId),
     models: () => invoke("ai:models"),
     onProgress: (callback) => listen("ai:progress", callback),
   },

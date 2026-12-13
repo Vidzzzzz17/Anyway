@@ -129,7 +129,26 @@ function registerIpc(win) {
     }),
   );
   handle("ai:test", (payload) => ai.test(payload));
-  handle("ai:complete", (payload) => ai.complete(payload));
+  let completion = null;
+  handle("ai:complete", async (payload, event) => {
+    const id = payload?.requestId;
+    if (typeof id !== "string" || !/^\d{1,20}-\d{1,12}$/.test(id)) return { completion: "" };
+    completion?.controller.abort();
+    const controller = new AbortController();
+    const pending = { id, controller, sender: event.sender };
+    completion = pending;
+    const cancel = () => controller.abort();
+    event.sender.once("destroyed", cancel);
+    try {
+      return await ai.complete(payload, controller.signal);
+    } finally {
+      if (completion === pending) completion = null;
+      event.sender.off("destroyed", cancel);
+    }
+  });
+  handle("ai:cancelCompletion", (id, event) => {
+    if (completion?.id === id && completion.sender === event.sender) completion.controller.abort();
+  });
   handle("ai:models", () => ai.models());
 
   handle("settings:get", () => settings.publicSettings());

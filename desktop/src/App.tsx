@@ -112,6 +112,7 @@ export default function App() {
   const [maximized, setMaximized] = useState(false);
 
   const proposalWriteInFlight = useRef(false);
+  const nextCompletionId = useRef(0);
   const agentRequestId = useRef(0);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -1279,21 +1280,28 @@ export default function App() {
                       setSurface("chat");
                       void submitAgent(prompt);
                     }}
-                    onComplete={async (prefix) => {
-                      if (!providerReady) return "";
+                    onComplete={async ({ prefix, suffix }, signal) => {
+                      if (!providerReady || signal.aborted) return "";
                       const tab = tabsRef.current.find((item) => item.path === activeRef.current);
                       const model = resolveModel(catalogRef.current, settingsRef.current);
                       if (!tab || !model) return "";
+                      const requestId = `${Date.now()}-${++nextCompletionId.current}`;
+                      const cancel = () => void api.ai.cancelCompletion(requestId).catch(() => {});
+                      signal.addEventListener("abort", cancel, { once: true });
                       try {
                         const result = await api.ai.complete({
+                          requestId,
                           prefix,
-                          filePath: tab.path,
+                          suffix,
+                          filePath: baseName(tab.path),
                           provider: model.provider,
                           model: model.id,
                         });
-                        return result.completion;
+                        return signal.aborted ? "" : result.completion;
                       } catch {
                         return "";
+                      } finally {
+                        signal.removeEventListener("abort", cancel);
                       }
                     }}
                   />
