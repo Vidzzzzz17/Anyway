@@ -18,6 +18,7 @@ import {
   type SearchResult,
   type NavigationKind,
   type SymbolLocation,
+  type SymbolPosition,
   type Settings,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
@@ -478,28 +479,32 @@ export default function App() {
     const id = ++symbolEpoch.current;
     if (await openFile(location.path, true) && id === symbolEpoch.current) {
       setSymbolPanel(null);
-      setSymbolJump({ ...location, id, symbol });
+      setSymbolJump({ ...location, id, symbol: location.spelling ?? symbol });
     }
   }, [openFile]);
 
-  const navigateSymbol = useCallback(async (kind: NavigationKind, symbol: string | null) => {
-    if (!root || !symbol) {
+  const navigateSymbol = useCallback(async (kind: NavigationKind, target: SymbolPosition | null) => {
+    if (!root || !target) {
       setNotice(root ? "Select an identifier or put the caret on one." : "Open a folder to search its symbols.");
       return;
     }
+    const { symbol } = target;
     const id = ++symbolEpoch.current;
     setSymbolPanel({ kind, symbol, state: "loading" });
     const active = tabsRef.current.find((tab) => tab.path === activeRef.current);
     try {
       const results = await api.fs.symbols({
-        symbol,
+        ...target, kind,
+        ...(active ? { activePath: active.path } : {}),
         ...(active && active.content !== active.saved && active.content.length <= 160 * 1024
-          ? { activePath: active.path, buffer: active.content }
-          : {}),
+          ? { buffer: active.content } : {}),
+        // An oversized dirty buffer cannot safely use stale disk coordinates.
+        ...(active && active.content !== active.saved && active.content.length > 160 * 1024
+          ? { line: 0, column: 0 } : {}),
       });
       if (id !== symbolEpoch.current) return;
       setSymbolPanel({ kind, symbol, state: "ready", results });
-      if (kind === "definition" && results.definitions.length === 1 && !results.limited &&
+      if (kind === "definition" && results.mode === "compiler" && results.definitions.length === 1 && !results.limited &&
           active?.path === activeRef.current)
         await jumpToSymbol(results.definitions[0], symbol);
     } catch (error) {
