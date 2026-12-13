@@ -84,6 +84,19 @@ export type AppInfo = { version: string; platform: string; isPackaged: boolean }
 
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
+export type ProjectTestPreview = {
+  token: string;
+  workspace: string;
+  script: string;
+  command: string;
+  timeoutMs: number;
+};
+export type ProjectTestResult = {
+  status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
+  exitCode: number | null;
+  output: string;
+  truncated: boolean;
+};
 
 type Unsubscribe = () => void;
 
@@ -127,6 +140,11 @@ export type AnywayApi = {
     stop: () => Promise<{ stopped: boolean }>;
     onData: (callback: (data: TermData) => void) => Unsubscribe;
     onExit: (callback: (data: TermExit) => void) => Unsubscribe;
+  };
+  projectTest: {
+    preview: () => Promise<ProjectTestPreview>;
+    run: (approvalToken: string) => Promise<ProjectTestResult>;
+    cancel: () => Promise<boolean>;
   };
   ai: {
     propose: (payload: {
