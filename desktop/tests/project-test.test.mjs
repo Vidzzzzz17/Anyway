@@ -82,3 +82,20 @@ test("times out without an additional user gesture", async (t) => {
   const result = await runner.run(1, (await runner.preview(1)).token);
   assert.equal(result.status, "timed-out");
 });
+
+test("the approved npm subprocess does not inherit an app-only token", async (t) => {
+  const name = "ANYWAY_TEST_FIXTURE_PROVIDER_TOKEN";
+  const previous = process.env[name];
+  process.env[name] = "fixture-sentinel-not-readable-by-project-test";
+  t.after(() => {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  });
+  const { runner } = await fixture(t, {
+    testBody: "const exposed = Boolean(process.env.ANYWAY_TEST_FIXTURE_PROVIDER_TOKEN); console.log(exposed ? 'TOKEN_PRESENT' : 'TOKEN_ABSENT'); process.exitCode = exposed ? 1 : 0;\n",
+  });
+  const result = await runner.run(1, (await runner.preview(1)).token);
+  assert.equal(result.status, "passed");
+  assert.match(result.output, /TOKEN_ABSENT/);
+  assert.doesNotMatch(result.output, /TOKEN_PRESENT|fixture-sentinel/);
+});

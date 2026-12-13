@@ -53,7 +53,7 @@ async function findRuntime(root) {
   const dirs = [];
   for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
     const value = entry.trim().replace(/^"|"$/g, "");
-    if (!path.isAbsolute(value) || within(root, value)) continue;
+    if (!path.isAbsolute(value) || within(root, value) || (isWindows && value.startsWith("\\\\"))) continue;
     try {
       const real = await fs.realpath(value);
       if (!within(root, real) && !dirs.includes(real)) dirs.push(real);
@@ -145,11 +145,16 @@ export class ProjectTestRunner {
       };
       const winRoot = process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows";
       const scriptShell = isWindows ? path.join(winRoot, "System32", "cmd.exe") : "/bin/sh";
-      const env = { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1", npm_config_offline: "true" };
-      for (const key of Object.keys(env)) {
-        if (["path", "node_options", "node_path", "electron_run_as_node"].includes(key.toLowerCase())) delete env[key];
+      const env = { PATH: runtime.path, FORCE_COLOR: "0", NO_COLOR: "1", TERM: "dumb", npm_config_offline: "true" };
+      const allowed = [
+        "SystemRoot", "SYSTEMDRIVE", "WINDIR", "ComSpec", "PATHEXT", "TEMP", "TMP", "TMPDIR",
+        "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+      ];
+      // New processes receive only basic OS/runtime settings, not keys held by the app or parent process.
+      for (const key of allowed) {
+        const value = process.env[key];
+        if (value) env[key] = value;
       }
-      env.PATH = runtime.path;
       const child = spawn(runtime.node, [runtime.npm, "--ignore-scripts", "--prefix", root, "--script-shell", scriptShell, "run", "test"], {
         cwd: root,
         env,

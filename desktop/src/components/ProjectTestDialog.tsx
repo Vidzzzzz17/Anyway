@@ -91,7 +91,7 @@ export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
             <code>{preview.command}</code>
             <p className="field-label">Existing scripts.test entry</p>
             <pre className="terminal-output" style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{preview.script}</pre>
-            <p>This runs code from your project. Continue only if you trust it. Pre-test and post-test scripts are skipped.</p>
+            <p>This runs local project code with access to your files and network. Continue only if you trust it. Pre-test and post-test scripts are skipped.</p>
             <p>The run stops after {Math.round(preview.timeoutMs / 1000)} seconds, or you can stop it yourself.</p>
           </section>
         ) : null}
