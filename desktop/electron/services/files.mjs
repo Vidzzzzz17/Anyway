@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { dialog } from "electron";
+import { captureReviewFile, sameReviewFile, applyReviewedChanges } from "./reviewed-files.mjs";
 
 const IGNORED = new Set([
   "node_modules",
@@ -129,6 +130,10 @@ export async function readFile(filePath) {
   return { content: buffer.toString("utf8"), mtimeMs: stat.mtimeMs };
 }
 
+export const reviewSnapshot = (filePath) => captureReviewFile(activeRoot, filePath);
+export const applyReviewed = (changes) => applyReviewedChanges(activeRoot, changes);
+export { sameReviewFile };
+
 export async function writeFile(filePath, content) {
   const target = assertInside(filePath);
   await fs.mkdir(path.dirname(target), { recursive: true });
@@ -222,12 +227,12 @@ export async function readForAgent(filePath) {
   if (!stat?.isFile()) throw new Error(`No file at ${filePath}. Try list or search first.`);
   if (stat.size > MAX_SEARCH_FILE)
     throw new Error(`${filePath} is ${Math.round(stat.size / 1024)} KB, too large to inspect.`);
-  const buffer = await fs.readFile(target);
-  if (buffer.includes(0)) throw new Error(`${filePath} looks binary and cannot be read.`);
+  const snapshot = await reviewSnapshot(target);
   return {
     name: target,
     relative: path.relative(activeRoot, target).split(path.sep).join("/"),
-    content: buffer.toString("utf8").slice(0, AGENT_READ_CAP),
+    content: snapshot.content.slice(0, AGENT_READ_CAP),
+    snapshot,
   };
 }
 

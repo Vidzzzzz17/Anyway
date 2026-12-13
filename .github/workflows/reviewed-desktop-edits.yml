@@ -1,0 +1,42 @@
+name: Reviewed desktop edits
+
+on:
+  pull_request:
+    paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
+  push:
+    branches: [fix/desktop-reviewed-diffs]
+
+permissions:
+  contents: read
+
+jobs:
+  reviewed-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: node --test desktop/electron/services/reviewed-files.test.mjs
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+      - run: npx electron-builder --win nsis --publish never
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Clean installation and approved-edit regression
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -LiteralPath 'desktop/release' -Filter 'Anyway-Setup-*-x64.exe'
+          if (@($installer).Count -ne 1) { throw 'Expected exactly one candidate installer' }
+          $dest = Join-Path $env:RUNNER_TEMP 'AnywayReviewInstall'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')

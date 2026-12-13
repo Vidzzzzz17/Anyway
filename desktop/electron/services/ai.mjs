@@ -172,16 +172,16 @@ function userPrompt(input) {
 }
 
 function matchContextFile(name, input) {
-  const raw = String(name ?? "").trim().replace(/\\/g, "/");
-  if (!raw) return null;
-  const normalized = raw.toLowerCase();
-  const exact = input.files.find((file) => file.name.replace(/\\/g, "/").toLowerCase() === normalized);
+  const normalize = (value) => {
+    const clean = String(value ?? "").trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    return process.platform === "win32" ? clean.toLowerCase() : clean;
+  };
+  const normalized = normalize(name);
+  if (!normalized || normalized.split("/").includes("..")) return null;
+  const exact = input.files.find((file) => normalize(file.name) === normalized);
   if (exact) return exact.name;
-  const bySuffix = input.files.filter((file) => file.name.replace(/\\/g, "/").toLowerCase().endsWith(`/${normalized}`));
-  if (bySuffix.length === 1) return bySuffix[0].name;
-  const base = (value) => value.split(/[\\/]/).pop()?.toLowerCase() ?? "";
-  const byBase = input.files.filter((file) => base(file.name) === base(raw));
-  return byBase.length === 1 ? byBase[0].name : null;
+  const bySuffix = input.files.filter((file) => normalize(file.name).endsWith(`/${normalized}`));
+  return bySuffix.length === 1 ? bySuffix[0].name : null;
 }
 
 function parseProposal(text, input) {
@@ -207,6 +207,8 @@ function parseProposal(text, input) {
     : typeof parsed.content === "string" && hasFiles
       ? [{ fileName: input.activeFile, content: parsed.content }]
       : [];
+  if (input.mode === "Agent" && rawFiles.some((entry) => !matchContextFile(entry?.fileName ?? input.activeFile, input)))
+    throw new Error("The proposal includes a new or unread file. Open the existing file first and regenerate the proposal.");
   const files = [];
   const seen = new Set();
   if (hasFiles) {
@@ -542,6 +544,25 @@ export async function agentPropose(payload, onStep = () => {}) {
   const provider = payload?.provider ?? "gateway";
   const model = String(payload?.model ?? "");
   const collected = new Map(input.files.map((file) => [file.name, file.content]));
+  const baselines = new Map();
+  await Promise.all(input.files.map(async ({ name, content }) => {
+    try {
+      const disk = await files.reviewSnapshot(name);
+      if (disk.content.startsWith(content)) baselines.set(name, disk);
+    } catch { /* Unreadable or stale context is never eligible for a write. */ }
+  }));
+  const reviewed = (proposal) => {
+    if (input.mode === "Plan") return { ...proposal, files: [] };
+    return {
+      ...proposal,
+      files: proposal.files.map((file) => {
+        const before = baselines.get(file.fileName);
+        if (!before) throw new Error("A proposal file changed, is missing, or has unsaved edits. Save or reopen it and regenerate the proposal.");
+        if (file.content === before.content) return null;
+        return { ...file, before };
+      }).filter(Boolean),
+    };
+  };
   const observations = [];
   let reads = 0;
   let searches = 0;
@@ -558,10 +579,16 @@ export async function agentPropose(payload, onStep = () => {}) {
         const target = String(step.path ?? "");
         try {
           const file = await files.readForAgent(target);
-          if (!collected.has(file.name)) collected.set(file.name, file.content);
+          if (collected.has(file.name) && !files.sameReviewFile(baselines.get(file.name), file.snapshot))
+            throw new Error("A proposal file changed during research or has unsaved edits. Save or reopen it and regenerate the proposal.");
+          if (!collected.has(file.name)) {
+            collected.set(file.name, file.content);
+            baselines.set(file.name, file.snapshot);
+          }
           onStep({ kind: "read", label: `Reading ${file.relative}` });
           addObservation(observations, `FILE ${file.relative}\n${file.content}`);
         } catch (error) {
+          if (String(error?.message).startsWith("A proposal file changed")) throw error;
           onStep({ kind: "read", label: `Reading ${target || "a file"}` });
           addObservation(observations, `ERROR reading ${target}: ${String(error?.message ?? error)}`);
         }
@@ -600,22 +627,26 @@ export async function agentPropose(payload, onStep = () => {}) {
       for (const [name, content] of collected) {
         if (!merged.some((file) => file.name === name)) merged.push({ name, content });
       }
-      return parseProposal(JSON.stringify(step), { ...input, files: merged.slice(0, 8) });
+      return reviewed(parseProposal(JSON.stringify(step), { ...input, files: merged.slice(0, 8) }));
     }
     throw new Error("The agent ran out of research steps without proposing a change. Try a more specific request.");
   } catch (error) {
     const message = String(error?.message ?? error);
+    if (/new or unread file|A proposal file changed/.test(message)) throw error;
     if (/took too long/.test(message)) throw new Error(describeError(error, provider));
     onStep({ kind: "note", label: "Switching to a direct proposal" });
     const merged = [...input.files];
     for (const [name, content] of collected) {
       if (!merged.some((file) => file.name === name)) merged.push({ name, content });
     }
+    let fallback;
     try {
-      return await propose({ ...payload, files: merged.slice(0, 8) });
-    } catch {
+      fallback = await propose({ ...payload, files: merged.slice(0, 8) });
+    } catch (fallbackError) {
+      if (String(fallbackError?.message).includes("new or unread file")) throw fallbackError;
       throw new Error(describeError(error, provider));
     }
+    return reviewed(fallback);
   }
 }
 

@@ -10,7 +10,10 @@ import {
   type GitStatus,
   type ModelCatalog,
   type ModelInfo,
-  type Proposal,
+  type ReviewedChange,
+  type ReviewedFile,
+  type ReviewedProposal,
+  type ReviewSnapshot,
   type SearchResult,
   type Settings,
 } from "./bridge";
@@ -32,7 +35,18 @@ type Folder = { root: string; name: string };
 type AgentPhase = "idle" | "thinking" | "review" | "done";
 type DiffState = { kind: "proposal" | "git"; title: string; patch: string; filePath: string };
 type Surface = "chat" | "editor";
-type AppliedChange = { path: string; before: string };
+type AppliedChange = { path: string; before: string; after: ReviewSnapshot };
+
+function proposalDiff(file: ReviewedFile): DiffState {
+  return {
+    kind: "proposal",
+    title: `${baseName(file.fileName)} (Proposed)`,
+    patch: createTwoFilesPatch(file.fileName, file.fileName, file.before.content, file.content, "current", "proposed", {
+      context: 3,
+    }),
+    filePath: file.fileName,
+  };
+}
 
 function resolveModel(catalog: ModelCatalog | null, settings: Settings | null): ModelInfo | null {
   if (!settings) return null;
@@ -81,7 +95,7 @@ export default function App() {
   const [agentRequest, setAgentRequest] = useState("");
   const [extraContext, setExtraContext] = useState<string[]>([]);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>("idle");
-  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [proposal, setProposal] = useState<ReviewedProposal | null>(null);
   const [lastApplied, setLastApplied] = useState<AppliedChange[] | null>(null);
   const [agentPlan, setAgentPlan] = useState<string[] | null>(null);
   const [agentSummary, setAgentSummary] = useState<string | null>(null);
@@ -97,6 +111,8 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
 
+  const proposalWriteInFlight = useRef(false);
+  const agentRequestId = useRef(0);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeRef = useRef(activePath);
@@ -193,6 +209,7 @@ export default function App() {
   }, []);
 
   const resetAgent = useCallback(() => {
+    agentRequestId.current++;
     setProposal(null);
     setAgentPhase("idle");
     setAgentPlan(null);
@@ -606,6 +623,7 @@ export default function App() {
     }
 
     const request = (override ?? agentRequest).trim();
+    const id = ++agentRequestId.current;
     setLastRequest(request);
     setAgentPhase("thinking");
     setAgentError(null);
@@ -661,6 +679,7 @@ export default function App() {
     }
 
     try {
+      if (agentRequestId.current !== id) return;
       const result = await api.ai.agent({
         request,
         mode: agentMode,
@@ -669,6 +688,7 @@ export default function App() {
         provider,
         model: modelId,
       });
+      if (agentRequestId.current !== id) return;
       if (result.files.length === 0) {
         setProposal(null);
         setAgentPlan(result.plan);
@@ -683,99 +703,110 @@ export default function App() {
         setAgentPlan(result.plan);
         setAgentSummary(result.summary);
         setAgentPhase("review");
-        const first = result.files[0];
-        const before = files.find((file) => file.name === first.fileName)?.content ?? first.content;
-        setDiffState({
-          kind: "proposal",
-          title: `${baseName(first.fileName)} (Proposed)`,
-          patch: createTwoFilesPatch(first.fileName, first.fileName, before, first.content, "current", "proposed", {
-            context: 3,
-          }),
-          filePath: first.fileName,
-        });
+        setDiffState(proposalDiff(result.files[0]));
       }
       setAgentRequest("");
     } catch (error) {
+      if (agentRequestId.current !== id) return;
       setAgentError(errorMessage(error));
       setAgentPhase("idle");
     }
   }, [agentMode, agentRequest, extraContext]);
 
-  const acceptProposal = useCallback(async () => {
-    if (!proposal) return;
-    const applied: AppliedChange[] = [];
-    const written: { path: string; content: string; mtimeMs: number }[] = [];
-    let failure: unknown = null;
-    for (const file of proposal.files) {
-      try {
-        const tab = tabsRef.current.find((item) => item.path === file.fileName);
-        const before = tab?.content ?? (await api.fs.read(file.fileName)).content;
-        const result = await api.fs.write(file.fileName, file.content);
-        applied.push({ path: file.fileName, before });
-        written.push({ path: file.fileName, content: file.content, mtimeMs: result.mtimeMs });
-      } catch (error) {
-        failure = error;
-        break;
-      }
-    }
-    if (written.length === 0) {
-      setNotice(errorMessage(failure));
-      return;
-    }
-    setTabs((prev) => {
-      let next = prev;
-      for (const entry of written) {
-        const exists = next.some((tab) => tab.path === entry.path);
-        next = exists
-          ? next.map((tab) =>
-              tab.path === entry.path ? { ...tab, content: entry.content, saved: entry.content, mtimeMs: entry.mtimeMs } : tab,
-            )
-          : [...next, { path: entry.path, content: entry.content, saved: entry.content, mtimeMs: entry.mtimeMs }];
-      }
-      return next;
-    });
-    setActivePath(written[0].path);
-    setLastApplied(applied);
-    setDiffState(null);
-    setAgentPlan(null);
-    setAgentSummary(null);
-    setProposal(null);
-    setAgentPhase("done");
-    setSurface("editor");
-    const count = written.length;
-    setAgentResult(
-      failure
-        ? `Applied ${count} of ${proposal.files.length} files. ${errorMessage(failure)}`
-        : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}. Review the editor, then commit when ready.`,
+  const ensureNoUnsavedEdits = (changes: ReviewedChange[]) => {
+    const dirty = tabsRef.current.find((tab) =>
+      tab.content !== tab.saved && changes.some((change) => api.platform === "win32" ? change.path.toLowerCase() === tab.path.toLowerCase() : change.path === tab.path),
     );
-    if (failure) setNotice(errorMessage(failure));
-    void refreshGit();
+    if (dirty) throw new Error(`“${baseName(dirty.path)}” has unsaved changes. Save or discard them first.`);
+  };
+
+  const acceptProposal = useCallback(async () => {
+    if (!proposal || proposalWriteInFlight.current) return;
+    proposalWriteInFlight.current = true;
+    const currentRoot = rootRef.current?.root;
+    const changes = proposal.files.map((file) => ({
+      path: file.fileName,
+      expected: file.before,
+      content: file.content,
+    }));
+    try {
+      ensureNoUnsavedEdits(changes);
+      const { written, failure } = await api.fs.applyReviewed(changes);
+      if (rootRef.current?.root !== currentRoot) return;
+      if (written.length === 0) throw new Error(failure ?? "No reviewed changes were applied.");
+      setTabs((prev) => {
+        let next = prev;
+        for (const { path, after } of written) {
+          const saved = { content: after.content, saved: after.content, mtimeMs: after.mtimeMs };
+          next = next.some((tab) => tab.path === path)
+            ? next.map((tab) => (tab.path === path ? { ...tab, ...saved } : tab))
+            : [...next, { path, ...saved }];
+        }
+        return next;
+      });
+      setActivePath(written[0].path);
+      setLastApplied(written.map(({ path, after }) => ({
+        path,
+        before: changes.find((change) => change.path === path)!.expected.content,
+        after,
+      })));
+      setDiffState(null);
+      setAgentPlan(null);
+      setAgentSummary(null);
+      setAgentError(null);
+      setProposal(null);
+      setAgentPhase("done");
+      setSurface("editor");
+      const count = written.length;
+      setAgentResult(
+        failure
+          ? `Applied ${count} of ${proposal.files.length} files. ${failure}`
+          : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}. Review the editor, then commit when ready.`,
+      );
+      if (failure) setNotice(failure);
+      void refreshGit();
+    } catch (error) {
+      setNotice(errorMessage(error));
+      setAgentError(errorMessage(error));
+    } finally {
+      proposalWriteInFlight.current = false;
+    }
   }, [proposal, refreshGit]);
 
   const undoAccepted = useCallback(async () => {
-    if (!lastApplied) return;
-    const restored: { path: string; before: string; mtimeMs: number }[] = [];
+    if (!lastApplied || proposalWriteInFlight.current) return;
+    proposalWriteInFlight.current = true;
+    const currentRoot = rootRef.current?.root;
+    const changes = lastApplied.map((change) => ({
+      path: change.path,
+      expected: change.after,
+      content: change.before,
+    }));
     try {
-      for (const change of lastApplied) {
-        const result = await api.fs.write(change.path, change.before);
-        restored.push({ path: change.path, before: change.before, mtimeMs: result.mtimeMs });
-      }
+      ensureNoUnsavedEdits(changes);
+      const { written, failure } = await api.fs.applyReviewed(changes);
+      if (rootRef.current?.root !== currentRoot) return;
+      if (written.length === 0) throw new Error(failure ?? "No changes were undone.");
+      setTabs((prev) =>
+        prev.map((tab) => {
+          const after = written.find((entry) => entry.path === tab.path)?.after;
+          return after ? { ...tab, content: after.content, saved: after.content, mtimeMs: after.mtimeMs } : tab;
+        }),
+      );
+      const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
+      setLastApplied(remaining.length ? remaining : null);
+      setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
+      if (failure) setNotice(failure);
+      void refreshGit();
     } catch (error) {
       setNotice(errorMessage(error));
-      return;
+    } finally {
+      proposalWriteInFlight.current = false;
     }
-    setTabs((prev) =>
-      prev.map((tab) => {
-        const entry = restored.find((item) => item.path === tab.path);
-        return entry ? { ...tab, content: entry.before, saved: entry.before, mtimeMs: entry.mtimeMs } : tab;
-      }),
-    );
-    setLastApplied(null);
-    setAgentResult(`Undid changes to ${restored.length === 1 ? baseName(restored[0].path) : `${restored.length} files`}.`);
-    void refreshGit();
   }, [lastApplied, refreshGit]);
 
   const discardProposal = useCallback(() => {
+    if (proposalWriteInFlight.current) return;
     setProposal(null);
     setDiffState(null);
     setAgentPlan(null);
@@ -789,17 +820,8 @@ export default function App() {
       if (!proposal) return;
       const file = proposal.files.find((item) => item.fileName === target) ?? proposal.files[0];
       if (!file) return;
-      const tab = tabsRef.current.find((item) => item.path === file.fileName);
-      const before = tab ? tab.content : file.content;
       setSurface("editor");
-      setDiffState({
-        kind: "proposal",
-        title: `${baseName(file.fileName)} (Proposed)`,
-        patch: createTwoFilesPatch(file.fileName, file.fileName, before, file.content, "current", "proposed", {
-          context: 3,
-        }),
-        filePath: file.fileName,
-      });
+      setDiffState(proposalDiff(file));
     },
     [proposal],
   );
