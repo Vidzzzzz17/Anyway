@@ -1,0 +1,41 @@
+name: Desktop symbol navigation
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-symbol-navigation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  navigation:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --test tests/symbol-navigation.test.mjs
+      - run: npm run build
+      - name: Verify navigation in Electron
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'anyway-symbol-fixture'
+          $data = Join-Path $env:RUNNER_TEMP 'anyway-symbol-profile'
+          New-Item -ItemType Directory -Path $fixture, $data -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $fixture 'usage.ts') -Value 'fromApi();' -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $fixture 'source.ts') -Value @('','', 'export function fromApi() { return 42; }') -Encoding utf8
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_SMOKE_NAVIGATION = '1'
+          $env:ANYWAY_SMOKE_FOLDER = $fixture
+          $env:ANYWAY_USER_DATA = $data
+          & .\node_modules\.bin\electron.cmd .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

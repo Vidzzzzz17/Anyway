@@ -3045,3 +3045,55 @@ button.status-item:hover {
     font-size: 18px;
   }
 }
+
+/* Local symbol navigation overlay. */
+.symbol-toolbar {
+  position: absolute;
+  right: 19px;
+  top: 8px;
+  z-index: 3;
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.symbol-navigation {
+  position: absolute;
+  z-index: 8;
+  inset: 10px 12px auto auto;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding: 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 8px 30px #0003;
+}
+.symbol-navigation-header, .symbol-navigation-summary, .symbol-navigation-result-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.symbol-navigation-header h2 { margin: 0; flex: 1; font-size: 14px; }
+.symbol-navigation p { margin: 0; font-size: 12px; }
+.symbol-navigation-summary strong { overflow: hidden; text-overflow: ellipsis; }
+.symbol-navigation-summary > span, .symbol-navigation-note { color: var(--text-dim); }
+.symbol-navigation-results { display: grid; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.symbol-navigation-results button {
+  display: grid; gap: 5px; width: 100%; min-width: 0; text-align: left;
+  padding: 8px; border: 1px solid var(--border); border-radius: 7px;
+  color: inherit;
+}
+.symbol-navigation-results button:hover, .symbol-navigation-results button:focus-visible { background: var(--hover); }
+.symbol-navigation-results button code, .symbol-navigation-result-file span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+}
