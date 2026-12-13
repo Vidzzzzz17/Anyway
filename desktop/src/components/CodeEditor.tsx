@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
-import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import { Sparkles, X } from "lucide-react";
 import { highlightExtension, languageFor } from "../editor-theme";
+import { TabCompletionQueue, type TabContext } from "../tab-completion";
 
 type Props = {
   filePath: string;
@@ -12,10 +13,11 @@ type Props = {
   onChange?: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
   onInlineEdit?: (request: string, selection: string) => void;
-  onComplete?: (prefix: string) => Promise<string>;
+  onComplete?: (context: TabContext, signal: AbortSignal) => Promise<string>;
 };
 
 type Suggestion = { pos: number; text: string } | null;
+type EditorSnapshot = TabContext & { doc: Text; pos: number };
 
 const setSuggestion = StateEffect.define<Suggestion>();
 
@@ -67,6 +69,63 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
   useEffect(() => {
     if (!host.current) return;
     const language = new Compartment();
+    const completionPlugin = ViewPlugin.fromClass(
+      class {
+        private readonly queue: TabCompletionQueue<EditorSnapshot>;
+
+        constructor(readonly view: EditorView) {
+          this.queue = new TabCompletionQueue<EditorSnapshot>(
+            (context, signal) => callbacks.current.onComplete?.(context, signal) ?? Promise.resolve(""),
+            (context, text) => {
+              const selection = view.state.selection.main;
+              if (!view.hasFocus || view.state.doc !== context.doc || !selection.empty || selection.head !== context.pos) return;
+              view.dispatch({ effects: setSuggestion.of({ pos: context.pos, text }) });
+            },
+          );
+        }
+
+        update(update: ViewUpdate) {
+          if (update.focusChanged && !this.view.hasFocus) {
+            this.queue.cancel();
+            if (this.view.state.field(suggestionField, false)) {
+              queueMicrotask(() => {
+                if (this.view.dom.isConnected && !this.view.hasFocus) this.dismiss();
+              });
+            }
+            return;
+          }
+          if (update.docChanged || update.selectionSet) this.schedule();
+        }
+
+        destroy() {
+          this.queue.cancel();
+        }
+
+        dismiss() {
+          this.queue.cancel();
+          if (!this.view.state.field(suggestionField, false)) return false;
+          this.view.dispatch({ effects: setSuggestion.of(null) });
+          return true;
+        }
+
+        schedule() {
+          const { state } = this.view;
+          const selection = state.selection.main;
+          const pos = selection.head;
+          if (!this.view.hasFocus || !selection.empty || pos !== state.doc.lineAt(pos).to) {
+            this.queue.cancel();
+            return;
+          }
+          const prefix = state.sliceDoc(Math.max(0, pos - 1_200), pos);
+          if (!prefix.trim()) {
+            this.queue.cancel();
+            return;
+          }
+          const suffix = state.sliceDoc(pos, Math.min(state.doc.length, pos + 400));
+          this.queue.schedule({ doc: state.doc, pos, prefix, suffix });
+        }
+      },
+    );
     const state = EditorState.create({
       doc: valueRef.current,
       extensions: [
@@ -86,6 +145,10 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
               },
             },
             {
+              key: "Escape",
+              run: (view) => view.plugin(completionPlugin)?.dismiss() ?? false,
+            },
+            {
               key: "Tab",
               run: (view) => {
                 const suggestion = view.state.field(suggestionField, false);
@@ -101,40 +164,7 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
           ]),
         ),
         suggestionField,
-        ...(readOnly
-          ? []
-          : [
-              ViewPlugin.fromClass(
-                class {
-                  timer: ReturnType<typeof setTimeout> | null = null;
-                  constructor(readonly view: EditorView) {
-                    this.schedule();
-                  }
-                  update(update: ViewUpdate) {
-                    if (update.docChanged || update.selectionSet) this.schedule();
-                  }
-                  destroy() {
-                    if (this.timer) clearTimeout(this.timer);
-                  }
-                  schedule() {
-                    if (this.timer) clearTimeout(this.timer);
-                    this.timer = setTimeout(() => void this.request(), 700);
-                  }
-                  async request() {
-                    const view = this.view;
-                    const sel = view.state.selection.main;
-                    if (!sel.empty) return;
-                    const pos = sel.head;
-                    if (pos !== view.state.doc.lineAt(pos).to) return;
-                    const before = view.state.sliceDoc(Math.max(0, pos - 1_200), pos);
-                    if (!before.trim()) return;
-                    const completion = (await callbacks.current.onComplete?.(before)) ?? "";
-                    if (!completion || view.state.selection.main.head !== pos) return;
-                    view.dispatch({ effects: setSuggestion.of({ pos, text: completion }) });
-                  }
-                },
-              ),
-            ]),
+        ...(readOnly ? [] : [completionPlugin]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const next = update.state.doc.toString();

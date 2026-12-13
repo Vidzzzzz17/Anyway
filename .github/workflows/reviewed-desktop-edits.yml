@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
   push:
-    branches: [fix/desktop-reviewed-diffs]
+    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab]
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: node --test desktop/tests/reviewed-files.test.mjs
+      - run: node --experimental-strip-types --test desktop/tests/reviewed-files.test.mjs desktop/tests/tab-completion.test.mjs
       - run: npm ci
         working-directory: desktop
       - run: npm run typecheck
@@ -40,3 +40,29 @@ jobs:
           $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
           if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
           node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')
+      - name: Hash the tested 0.1.2 candidate
+        if: github.ref_name == 'feature/desktop-responsive-tab'
+        shell: pwsh
+        run: |
+          $asset = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.2-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $asset.FullName).Status -ne 'NotSigned') { throw 'Unexpected candidate signature' }
+          $digest = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($asset.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{
+            source_commit = $env:GITHUB_SHA
+            workflow_run = $env:GITHUB_RUN_ID
+            version = '0.1.2'
+            artifact = $asset.Name
+            sha256 = $digest
+            signature = 'unsigned'
+          } | ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+          Get-Content desktop/release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'feature/desktop-responsive-tab'
+        with:
+          name: anyway-0.1.2-windows-candidate
+          path: |
+            desktop/release/Anyway-Setup-0.1.2-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+          if-no-files-found: error

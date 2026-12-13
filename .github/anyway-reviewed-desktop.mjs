@@ -17,6 +17,8 @@ const revised2 = 'export const LABEL_TEST = "after";' + '\n';
 writeFileSync(file('sample.ts'), original);
 writeFileSync(file('second.ts'), second);
 writeFileSync(file('tab.ts'), '');
+writeFileSync(file('race.ts'), '\nexport const following = true;\n');
+writeFileSync(file('escape.ts'), '');
 execFileSync('git', ['init','-q'], {cwd:project});
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
@@ -34,7 +36,21 @@ const mock = createServer(async (req,res) => {
     const input=JSON.parse(messages.at(-1).content);
     let answer;
     if(system.includes('code completion engine')) {
-      seen.push('completion'); answer=input.before.trim().endsWith('const probe =') ? ' 42;' : '';
+      seen.push('completion');
+      const before = input.before.trim();
+      if (before.endsWith('const old =') || before.endsWith('const esc =')) {
+        const label = before.endsWith('const old =') ? 'old' : 'escape';
+        seen.push(label+'-started');
+        res.once('close',()=>{if(!res.writableEnded)seen.push(label+'-network-cancelled');});
+        await delay(2200);
+        if(res.destroyed) return;
+        answer=' 1000;';
+      } else if (before.endsWith('const new =')) {
+        assert.match(input.after,/^\nexport const following = true;/);
+        assert.equal(input.file,'race.ts');
+        seen.push('following-context');
+        answer=' 44;\nexport const following = true;';
+      } else answer=before.endsWith('const probe =') ? ' 42;' : '';
     } else if (input.request?.includes('Apply this change to the selected code')) {
       seen.push('inline-selection');
       assert.match(input.request,/Selected code:\nexport const CANDIDATE/);
@@ -97,6 +113,28 @@ try {
     await key('Tab','Tab',9);
     await key('s','KeyS',83,2);
     await fresh('tab.ts','const probe = 42;');
+  });
+  await phase('A newer Tab request cancelled the old provider call and trimmed existing following code',async()=>{
+    await open('race.ts'); await editor();
+    await key('Home','Home',36,2);
+    await cmd('Input.insertText',{text:'const old ='});
+    await until(()=>seen.includes('old-started'),'old completion did not reach provider');
+    await key('Home','Home',36); await key('End','End',35,8);
+    await cmd('Input.insertText',{text:'const new ='});
+    await until(()=>seen.includes('old-network-cancelled'),'superseded provider connection stayed open');
+    await until(()=>val('document.querySelector(".cm-ghost")?.textContent === " 44;"'),'new suggestion or existing-code trim absent');
+    assert(seen.includes('following-context'));
+    await key('Tab','Tab',9); await key('s','KeyS',83,2);
+    await fresh('race.ts','const new = 44;\nexport const following = true;\n');
+  });
+  await phase('Escape cancelled a pending Tab request without applying text',async()=>{
+    await open('escape.ts'); await editor();
+    await cmd('Input.insertText',{text:'const esc ='});
+    await until(()=>seen.includes('escape-started'),'escape test completion did not reach provider');
+    await key('Escape','Escape',27);
+    await until(()=>seen.includes('escape-network-cancelled'),'Escape left the provider connection open');
+    assert.equal(await has('.cm-ghost'),false);
+    assert.equal(readFileSync(file('escape.ts'),'utf8'),'');
   });
   await phase('Ctrl+K selected-code inline edit, review gate, Accept, and Undo',async()=>{
     await open('sample.ts'); await editor();
@@ -189,5 +227,5 @@ try {
     await until(()=>val('/^ANYWAY_TERMINAL_OK\\r?$/m.test(document.querySelector(".terminal-output")?.textContent??"")'),'no actual output line');
   });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==9)process.exitCode=1;
+  if(checks.length!==11)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
