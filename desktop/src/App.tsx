@@ -1451,7 +1451,7 @@ export default function App() {
           if (line === undefined || frame.column > line.length + 1)
             throw new Error("The reported location no longer exists. Rerun the test to refresh it.");
           setProjectTestOpen(false);
-          await jumpToSymbol({ ...frame, kind: "reference" }, "Test failure");
+          await jumpToSymbol({ ...frame, kind: "reference" }, line.slice(frame.column - 1, frame.column));
         }} />
       ) : null}
       <NewEntryDialog
