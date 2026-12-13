@@ -3,6 +3,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { getApiKey, getProviderKey, publicSettings } from "./settings.mjs";
 import * as files from "./files.mjs";
+import { focusedEdit, focusedEditResponseSchema } from "./focused-edit.mjs";
 import { sanitizeTabCompletion } from "./tab-completion.mjs";
 
 const GATEWAY_MODEL = "openai/gpt-5.3-codex";
@@ -474,18 +475,20 @@ function addObservation(list, text) {
   while (total > 20_000 && list.length > 1) total -= list.shift().length;
 }
 
-async function chatStep(provider, model, system, prompt) {
+async function chatStep(provider, model, system, prompt, singleCall = false) {
   if (provider === "gateway") {
     const apiKey = getApiKey();
     if (!apiKey) throw new Error("Add your Vercel AI Gateway key in Settings to use this model.");
     const gateway = createGateway({ apiKey });
-    const { text } = await generateText({
+    const { text, finishReason } = await generateText({
       model: gateway(model || GATEWAY_MODEL),
       system,
       prompt,
       maxRetries: 0,
-      maxOutputTokens: 2_048,
+      maxOutputTokens: singleCall ? 3_072 : 2_048,
+      ...(singleCall ? { abortSignal: AbortSignal.timeout(75_000) } : {}),
     });
+    if (singleCall && finishReason === "length") throw new Error("The model ran out of room for the focused edit. Select less code and try again.");
     return text;
   }
   if (provider === "openrouter") {
@@ -498,7 +501,7 @@ async function chatStep(provider, model, system, prompt) {
         { role: "user", content: prompt },
       ],
       temperature: 0.2,
-      max_tokens: 2_048,
+      max_tokens: singleCall ? 3_072 : 2_048,
       response_format: { type: "json_object" },
     };
     const headers = {
@@ -514,7 +517,7 @@ async function chatStep(provider, model, system, prompt) {
         body: JSON.stringify(body),
       }, 75_000);
     } catch (error) {
-      if (!/response_format|json mode|structured/i.test(String(error?.message ?? error))) throw error;
+      if (singleCall || !/response_format|json mode|structured/i.test(String(error?.message ?? error))) throw error;
       delete body.response_format;
       result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
         method: "POST",
@@ -522,6 +525,7 @@ async function chatStep(provider, model, system, prompt) {
         body: JSON.stringify(body),
       }, 75_000);
     }
+    if (singleCall && result?.choices?.[0]?.finish_reason === "length") throw new Error("The model ran out of room for the focused edit. Select less code and try again.");
     return result?.choices?.[0]?.message?.content;
   }
   const url = publicSettings().ollamaUrl || DEFAULT_OLLAMA_URL;
@@ -531,18 +535,29 @@ async function chatStep(provider, model, system, prompt) {
     body: JSON.stringify({
       model: model || "qwen2.5-coder:1.5b",
       stream: false,
-      format: "json",
+      format: singleCall ? focusedEditResponseSchema : "json",
       messages: [
         { role: "system", content: system },
         { role: "user", content: prompt },
       ],
-      options: { temperature: 0 },
+      options: { temperature: 0, ...(singleCall ? { num_predict: 3_072 } : {}) },
     }),
   }, 75_000);
+  if (singleCall && result?.done_reason === "length") throw new Error("The model ran out of room for the focused edit. Select less code and try again.");
   return result?.message?.content;
 }
 
 export async function agentPropose(payload, onStep = () => {}) {
+  if (payload?.focused !== undefined) {
+    const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
+    const model = z.string().min(1).max(256).parse(payload.model);
+    onStep({ kind: "note", label: "Focused edit · one model request" });
+    return focusedEdit({ ...payload, model }, {
+      snapshot: files.reviewSnapshot,
+      sameFile: files.sameReviewFile,
+      complete: (system, prompt) => chatStep(provider, model, system, prompt, true),
+    });
+  }
   const input = inputSchema.parse(payload);
   const provider = payload?.provider ?? "gateway";
   const model = String(payload?.model ?? "");

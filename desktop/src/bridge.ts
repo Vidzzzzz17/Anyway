@@ -54,6 +54,7 @@ export type SearchResult = { path: string; relative: string; line: number; text:
 
 export type RankedFile = { path: string; relative: string; score: number };
 
+export type FocusedEdit = { filePath: string; from: number; to: number; document: string };
 export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
@@ -181,6 +182,7 @@ export type AnywayApi = {
       files: { name: string; content: string }[];
       provider: AiProvider;
       model: string;
+      focused?: FocusedEdit;
     }) => Promise<ReviewedProposal>;
     onProgress: (callback: (step: AgentStep) => void) => Unsubscribe;
     complete: (payload: { requestId: string; prefix: string; suffix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;

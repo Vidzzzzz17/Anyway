@@ -46,7 +46,7 @@ const mock = createServer(async (req,res) => {
     if (req.url === '/api/tags') return res.end(JSON.stringify({models:[{name:'smoke-local:latest'}]}));
     if (req.url !== '/api/chat') { res.statusCode=404; return res.end('{}'); }
     let raw=''; for await (const chunk of req) raw+=chunk;
-    const {messages}=JSON.parse(raw);
+    const {messages,format}=JSON.parse(raw);
     const system=messages[0].content;
     const input=JSON.parse(messages.at(-1).content);
     let answer;
@@ -66,10 +66,14 @@ const mock = createServer(async (req,res) => {
         seen.push('following-context');
         answer=' 44;\nexport const following = true;';
       } else answer=before.endsWith('const probe =') ? ' 42;' : '';
-    } else if (input.request?.includes('Apply this change to the selected code')) {
+    } else if (system.includes('focused inline edit')) {
       seen.push('inline-selection');
-      assert.match(input.request,/Selected code:\nexport const CANDIDATE/);
-      answer={action:'final',summary:'Inline fixture update',plan:['Replace the value'],files:[{fileName:'sample.ts',content:revised}]};
+      assert.match(input.selected,/^export const CANDIDATE/);
+      assert.equal(input.file, 'sample.ts');
+      assert.equal(format.type, 'object');
+      assert.deepEqual(format.required, ['replacement', 'summary']);
+      assert.equal(input.files, undefined);
+      answer={summary:'Inline fixture update',replacement:input.selected.replace('before','after')};
     } else if (input.request?.includes('Propose a new path')) {
       seen.push('unknown-target');
       answer={action:'final',summary:'Invalid target',plan:['Attempt a new path'],files:[{fileName:'new/sample.ts',content:revised}]};
@@ -182,7 +186,7 @@ try {
     await set('.inline-edit input','Replace the fixture value with after');
     await click('.inline-edit-run');
     await until(()=>has('.agent-card'),'inline proposal absent');
-    assert(seen.includes('inline-selection'));
+    assert.equal(seen.filter((step)=>step==='inline-selection').length,1);
     assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
     await button('Accept');await fresh('sample.ts',revised);
     await until(()=>has('.undo-chip'),'undo not shown');
