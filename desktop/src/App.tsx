@@ -118,6 +118,7 @@ export default function App() {
   const symbolEpoch = useRef(0);
   const [quickOpen, setQuickOpen] = useState(false);
   const [allFiles, setAllFiles] = useState<string[]>([]);
+  const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newEntry, setNewEntry] = useState<"file" | "dir" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -629,6 +630,35 @@ export default function App() {
     }
     setTerminalRunning(false);
   }, []);
+
+  const completionRoot = root?.root;
+  useEffect(() => {
+    if (!completionRoot) return;
+    let revision = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      const current = ++revision;
+      void api.fs.listAll().then((paths) => {
+        if (revision !== current) return;
+        const sorted = [...paths].sort();
+        setProjectFiles((existing) => existing?.root === completionRoot &&
+          sorted.length === existing.paths.length && sorted.every((path, index) => path === existing.paths[index])
+          ? existing : { root: completionRoot, paths: sorted });
+      }).catch(() => {});
+    };
+    refresh();
+    const unsubscribe = api.fs.onChanged(() => {
+      clearTimeout(timer);
+      // Invalidate in-flight scans, but keep an unchanged index stable across file-content saves.
+      revision++;
+      timer = setTimeout(refresh, 250);
+    });
+    return () => {
+      revision++;
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [completionRoot]);
 
   const openQuickOpen = useCallback(async () => {
     if (!rootRef.current) {
@@ -1347,6 +1377,7 @@ export default function App() {
                     key={active.path}
                     filePath={active.path}
                     value={active.content}
+                    projectFiles={projectFiles?.root === completionRoot ? projectFiles : undefined}
                     jump={symbolJump?.path === active.path ? symbolJump : undefined}
                     focusRequest={editorFocusRequest}
                     onStaleNavigation={() => setNotice("The symbol moved. Run code navigation again.")}
