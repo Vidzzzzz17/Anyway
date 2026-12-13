@@ -46,7 +46,7 @@ const mock = createServer(async (req,res) => {
     if (req.url === '/api/tags') return res.end(JSON.stringify({models:[{name:'smoke-local:latest'}]}));
     if (req.url !== '/api/chat') { res.statusCode=404; return res.end('{}'); }
     let raw=''; for await (const chunk of req) raw+=chunk;
-    const {messages}=JSON.parse(raw);
+    const {messages,format}=JSON.parse(raw);
     const system=messages[0].content;
     const input=JSON.parse(messages.at(-1).content);
     let answer;
@@ -70,6 +70,8 @@ const mock = createServer(async (req,res) => {
       seen.push('inline-selection');
       assert.match(input.selected,/^export const CANDIDATE/);
       assert.equal(input.file, 'sample.ts');
+      assert.equal(format.type, 'object');
+      assert.deepEqual(format.required, ['replacement', 'summary']);
       assert.equal(input.files, undefined);
       answer={summary:'Inline fixture update',replacement:input.selected.replace('before','after')};
     } else if (input.request?.includes('Propose a new path')) {

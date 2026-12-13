@@ -114,3 +114,17 @@ test("no selection means only this whole small file, and no change returns no di
   assert.deepEqual(result.files, []);
   assert.match(result.summary, /^No change proposed/);
 });
+
+test("a syntactically invalid focused TypeScript replacement never reaches review", async (t) => {
+  const data = await fixture(t);
+  let calls = 0;
+  await assert.rejects(focusedEdit(data.payload, {
+    ...data.setup,
+    complete: async () => {
+      calls++;
+      return JSON.stringify({ summary: "This is an incomplete statement", replacement: "  return title.trim(" });
+    },
+  }), /does not parse/);
+  assert.equal(calls, 1);
+  assert.equal(await fs.readFile(data.filePath, "utf8"), data.original);
+});

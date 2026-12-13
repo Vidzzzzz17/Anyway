@@ -3,7 +3,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { getApiKey, getProviderKey, publicSettings } from "./settings.mjs";
 import * as files from "./files.mjs";
-import { focusedEdit } from "./focused-edit.mjs";
+import { focusedEdit, focusedEditResponseSchema } from "./focused-edit.mjs";
 import { sanitizeTabCompletion } from "./tab-completion.mjs";
 
 const GATEWAY_MODEL = "openai/gpt-5.3-codex";
@@ -535,7 +535,7 @@ async function chatStep(provider, model, system, prompt, singleCall = false) {
     body: JSON.stringify({
       model: model || "qwen2.5-coder:1.5b",
       stream: false,
-      format: "json",
+      format: singleCall ? focusedEditResponseSchema : "json",
       messages: [
         { role: "system", content: system },
         { role: "user", content: prompt },
