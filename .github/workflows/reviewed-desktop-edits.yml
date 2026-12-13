@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
   push:
-    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test]
+    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test, feature/test-failure-source]
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: node --experimental-strip-types --test desktop/tests/reviewed-files.test.mjs desktop/tests/tab-completion.test.mjs desktop/tests/project-test.test.mjs
+      - run: node --experimental-strip-types --test desktop/tests/reviewed-files.test.mjs desktop/tests/tab-completion.test.mjs desktop/tests/project-test.test.mjs desktop/tests/test-failure-locations.test.mjs
       - run: npm ci
         working-directory: desktop
       - run: npm run typecheck

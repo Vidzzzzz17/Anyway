@@ -18,6 +18,7 @@ import {
   type SearchResult,
   type NavigationKind,
   type SymbolLocation,
+  type ProjectTestLocation,
   type SymbolPosition,
   type Settings,
 } from "./bridge";
@@ -1475,7 +1476,20 @@ export default function App() {
         onSelect={(path) => void openFile(path)}
         onClose={() => setQuickOpen(false)}
       />
-      {projectTestOpen ? <ProjectTestDialog onClose={() => setProjectTestOpen(false)} /> : null}
+      {projectTestOpen ? (
+        <ProjectTestDialog onClose={() => setProjectTestOpen(false)} onOpenFrame={async (frame: ProjectTestLocation) => {
+          const tab = tabsRef.current.find((item) =>
+            api.platform === "win32" ? item.path.toLowerCase() === frame.path.toLowerCase() : item.path === frame.path,
+          );
+          if (tab && tab.content !== tab.saved) throw new Error("Save the file and rerun the test before navigating.");
+          const snapshot = await api.fs.readSymbolTarget(frame.path);
+          const line = snapshot.content.split(/\r?\n/)[frame.line - 1];
+          if (line === undefined || frame.column > line.length + 1)
+            throw new Error("The reported location no longer exists. Rerun the test to refresh it.");
+          setProjectTestOpen(false);
+          await jumpToSymbol({ ...frame, kind: "reference" }, line.slice(frame.column - 1, frame.column));
+        }} />
+      ) : null}
       <NewEntryDialog
         open={newEntry !== null}
         type={newEntry ?? "file"}
