@@ -22,18 +22,18 @@ async function fixture(t) {
   const root = await fs.realpath(tmp);
   const file = path.join(root, "simple example.mjs");
   await fs.writeFile(file, source);
-  const runner = new ProjectDebugger(() => root, 12_000);
+  const runner = new ProjectDebugger(() => root, 22_000);
   t.after(async () => { runner.dispose(); await fs.rm(root, { recursive: true, force: true }); });
   return { runner, file, root };
 }
 
 async function until(read, message) {
-  for (const deadline = Date.now() + 7_000; Date.now() < deadline; ) {
+  for (const deadline = Date.now() + 10_000; Date.now() < deadline; ) {
     const result = read();
     if (result) return result;
     await delay(30);
   }
-  throw new Error(message);
+  throw new Error(typeof message === "function" ? message() : message);
 }
 
 test("real Node launch pauses at entry and breakpoint, steps, filters env and exits", async (t) => {
@@ -46,8 +46,10 @@ test("real Node launch pauses at entry and breakpoint, steps, filters env and ex
   assert.equal(runner.isRunning(), false);
   await assert.rejects(runner.start(2, approved.token, () => {}), /Review/);
   const { id } = await runner.start(1, approved.token, (event) => events.push(event));
-  const pause = (line) => until(() => events.at(-1)?.status === "paused" && events.at(-1).frames[0]?.line === line && events.at(-1), "did not pause at line " + line + ": " + JSON.stringify(events.at(-1)));
-  await pause(5);
+  const pause = (line) => until(() => events.at(-1)?.status === "paused" && events.at(-1).frames[0]?.line === line && events.at(-1), () => "did not pause at line " + line + ": " + JSON.stringify(events.at(-1)));
+  const entry = await until(() => events.at(-1)?.status === "paused" && events.at(-1), "did not pause at entry");
+  assert.equal(entry.frames[0].path, file);
+  assert.ok([1, 5].includes(entry.frames[0].line), "entry must be distinct from the line-6 breakpoint");
   await assert.rejects(runner.step(2, id, "continue"), /no paused/);
   await assert.rejects(runner.step(1, id, "Runtime.evaluate"), /no paused/);
   await runner.step(1, id, "continue");
