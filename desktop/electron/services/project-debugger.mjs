@@ -6,6 +6,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const windows = process.platform === "win32";
 const allowedFile = /\.(?:js|mjs|cjs)$/i;
+const inspectorBanner = /^(?:Debugger (?:listening on |ending on |attached\.)|For help, see: )/;
+const inspectorEndpoint = /ws:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/[a-f0-9-]{36}/gi;
+const visibleOutput = (text) => text.replace(inspectorEndpoint, "[local debugger endpoint]");
 const same = (a, b) => windows ? a.toLowerCase() === b.toLowerCase() : a === b;
 function within(root, target) {
   const relative = path.relative(root, target);
@@ -128,7 +131,7 @@ export class ProjectDebugger {
     }, 12_000);
     let startup = "";
     const append = (chunk) => {
-      state.output = (state.output + String(chunk)).slice(-16_384);
+      state.output = visibleOutput(state.output + String(chunk)).slice(-16_384);
       if (!state.reportTimer) state.reportTimer = setTimeout(() => {
         state.reportTimer = null;
         if (this.active === state && !state.stopping) this.report(state);
@@ -150,7 +153,7 @@ export class ProjectDebugger {
         } else if (line === "Waiting for the debugger to disconnect...") {
           state.expectedClose = true;
           state.socket.close();
-        } else if (!/^(?:For help, see: |Debugger attached\.)/.test(line)) {
+        } else if (!inspectorBanner.test(line)) {
           append(line + "\n");
         }
       }
@@ -158,7 +161,8 @@ export class ProjectDebugger {
     child.once("error", (error) => this.finish(state, "error", boundMessage(error.message)));
     child.once("close", (code) => {
       clearTimeout(state.reportTimer);
-      state.output = (state.output + stderr).slice(-16_384);
+      // The final diagnostic can arrive without a newline; apply the same filtering.
+      if (state.socket && !inspectorBanner.test(stderr)) state.output = visibleOutput(state.output + stderr).slice(-16_384);
       this.finish(state, state.reason ? "stopped" : code === 0 ? "finished" : "error",
         state.reason ?? (code === 0 ? null : "Node exited with code " + code + "."));
     });

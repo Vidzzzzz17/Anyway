@@ -14,6 +14,8 @@ const source = [
   'const initial = 4;',
   'const answer = increment(initial);',
   'console.log("ordinary debug fixture", answer, process.env.ANYWAY_FAKE_SECRET ?? "filtered");',
+  'process.stderr.write("Debugger ending ");',
+  'setTimeout(() => process.stderr.write("on ws://127.0.0.1:38471/01234567-89ab-4cde-8fab-0123456789ab\\n"), 40);',
   '',
 ].join('\n');
 
