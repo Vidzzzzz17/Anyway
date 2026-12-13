@@ -146,7 +146,7 @@ export function DownloadGuide({ page = false }: { page?: boolean } = {}) {
       {page ? (
         <h1 className="download-page-title">Install Anyway on Windows</h1>
       ) : (
-        <h2>Install from Edge</h2>
+        <h2>Install Anyway on Windows</h2>
       )}
       <div className="download-grid install-grid">
         <div className="dl-card dl-main">
@@ -163,15 +163,23 @@ export function DownloadGuide({ page = false }: { page?: boolean } = {}) {
           </p>
         </div>
         <div className="dl-card">
-          <small>What gets installed</small>
-          <h3>Browser-managed app</h3>
-          <ul>
-            <li>A Start menu shortcut that opens the editor.</li>
-            <li>The same online workspace as the browser version.</li>
-            <li>AI proposals need a network connection and Vercel AI Gateway access.</li>
-          </ul>
+          <small>Windows x64 · Unsigned preview</small>
+          <h3>Anyway desktop</h3>
+          <p className="download-copy">
+            Open a local project folder in the native editor. AI features need a locally
+            installed Ollama model or a supported provider key.
+          </p>
+          <Button asChild>
+            <a href="https://github.com/vidit5791/Anyway-/releases/download/windows-preview-0.1.0/Anyway-Setup-0.1.0-x64.exe">
+              Download Windows installer
+            </a>
+          </Button>
           <p className="placeholder-note">
-            This install does not include a native terminal or a standalone Windows .exe.
+            Windows may show a publisher or SmartScreen warning. Check the{" "}
+            <a href="https://github.com/vidit5791/Anyway-/releases/tag/windows-preview-0.1.0">
+              release notes and SHA-256 checksum
+            </a>{" "}
+            before installing.
           </p>
         </div>
       </div>
@@ -191,11 +199,11 @@ const faqs = [
   ],
   [
     "Which platforms are supported?",
-    "On Windows, install Anyway as a browser-managed app from Microsoft Edge. A standalone .exe installer and native desktop builds are not published yet.",
+    "On Windows, choose the unsigned x64 desktop preview or install the browser-managed app from Microsoft Edge. The browser workspace can also run without installation.",
   ],
   [
     "Is there a desktop app?",
-    "A desktop shell is in development with an agent research loop, inline edits, tab completion and ranked file context. Its builds are unsigned and not published yet, so the browser-managed install remains the supported route.",
+    "Yes. The Windows x64 desktop editor is available as an unsigned preview. The separate browser workspace remains available without an installer.",
   ],
   [
     "Does it work with my existing tools?",
