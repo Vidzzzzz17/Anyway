@@ -19,6 +19,21 @@ writeFileSync(file('second.ts'), second);
 writeFileSync(file('tab.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
+writeFileSync(file('package.json'), JSON.stringify({
+  name: 'anyway-approval-fixture',
+  private: true,
+  scripts: { test: 'node --experimental-strip-types --test project-check.test.mjs', pretest: 'node pretest-fixture.mjs' },
+}));
+writeFileSync(file('project-check.test.mjs'), [
+  'import test from "node:test";',
+  'import assert from "node:assert/strict";',
+  'import { appendFileSync } from "node:fs";',
+  'import { CANDIDATE } from "./sample.ts";',
+  'appendFileSync("test-launch.log", CANDIDATE + "\\n");',
+  'test("the reviewed export has the expected value", () => assert.equal(CANDIDATE, "after"));',
+  '',
+].join('\n'));
+writeFileSync(file('pretest-fixture.mjs'), "import fs from 'node:fs'; fs.writeFileSync('unapproved-hook.txt', 'unexpected');\n");
 execFileSync('git', ['init','-q'], {cwd:project});
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
@@ -108,6 +123,29 @@ try {
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  const approvalDetails=async()=>{
+    await until(()=>val('document.querySelector(".project-test-dialog[open]")?.textContent.includes("node --experimental-strip-types --test project-check.test.mjs")'),'exact test script was not displayed');
+    assert(await val('document.querySelector(".project-test-dialog[open]")?.textContent.includes('+JSON.stringify(project)+')'),'working directory was not displayed');
+  };
+  const closeTest=async()=>{
+    await click('.project-test-dialog button','Close');
+    await until(async()=>!(await has('.project-test-dialog')),'test dialog did not close');
+  };
+  await phase('Human saw the exact test, then approved a real failing TypeScript npm test',async()=>{
+    await click('.menu-trigger','Run'); await click('.menu-item','Review project test');
+    await approvalDetails();
+    await click('.project-test-dialog button','Cancel');
+    await until(async()=>!(await has('.project-test-dialog')),'cancel did not close the review');
+    assert.equal(existsSync(file('test-launch.log')),false);
+    assert.equal(existsSync(file('unapproved-hook.txt')),false);
+    await click('.menu-trigger','Run'); await click('.menu-item','Review project test');
+    await approvalDetails();
+    await click('.project-test-dialog button','Run npm test');
+    await until(()=>val('document.querySelector(".project-test-status")?.textContent.includes("Failed (exit 1)")'),'failing npm exit was not reported',25000);
+    assert(await val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("the reviewed export has the expected value")'),'test output was absent');
+    assert.equal(existsSync(file('unapproved-hook.txt')),false);
+    await closeTest();
+  });
   await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
     await open('tab.ts');await editor();
     await cmd('Input.insertText',{text:'const probe ='});
@@ -181,6 +219,18 @@ try {
     await button('Accept');
     await fresh('sample.ts',revised);await fresh('second.ts',revised2);
   });
+  await phase('After accepting the AI diff, human approved the same real test again and it passed',async()=>{
+    await until(()=>has('.project-test-after-edit'),'post-edit review test button missing');
+    assert.equal(readFileSync(file('test-launch.log'),'utf8'),'before\n');
+    await click('.project-test-after-edit');
+    await approvalDetails();
+    await click('.project-test-dialog button','Run npm test');
+    await until(()=>val('document.querySelector(".project-test-status")?.textContent.includes("Passed (exit 0)")'),'passing npm exit was not reported',25000);
+    assert.equal(readFileSync(file('test-launch.log'),'utf8'),'before\nafter\n');
+    assert(await val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("the reviewed export has the expected value")'),'test output was absent');
+    assert.equal(existsSync(file('unapproved-hook.txt')),false);
+    await closeTest();
+  });
   await phase('Git source control detected modified files',async()=>{
     await key('g','KeyG',71,10);
     await until(()=>val('[...document.querySelectorAll(".git-row")].some(x=>x.textContent.includes("sample.ts"))'),'changed file missing from Git panel');
@@ -229,5 +279,5 @@ try {
     await until(()=>val('/^ANYWAY_TERMINAL_OK\\r?$/m.test(document.querySelector(".terminal-output")?.textContent??"")'),'no actual output line');
   });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==11)process.exitCode=1;
+  if(checks.length!==13)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}

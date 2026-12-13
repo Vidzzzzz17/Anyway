@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
+import { ProjectTestRunner } from "./services/project-test.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 
@@ -13,6 +14,7 @@ const isSmoke = process.env.ANYWAY_SMOKE === "1";
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 let mainWindow = null;
+const projectTests = new ProjectTestRunner(files.getRoot);
 
 app.setAppUserModelId("com.anyway.editor");
 
@@ -117,10 +119,20 @@ function registerIpc(win) {
   handle("git:commit", (message) => git.commit(message));
 
   handle("term:run", (command) => {
+    if (projectTests.isRunning()) throw new Error("Stop the project test before starting a terminal command.");
     terminal.setTerminalSender(win.webContents);
     return terminal.run(command);
   });
   handle("term:stop", () => terminal.stop());
+
+  const testOwner = win.webContents.id;
+  win.webContents.once("destroyed", () => projectTests.dispose(testOwner));
+  handle("project-test:preview", (event) => projectTests.preview(event.sender.id));
+  handle("project-test:run", (token, event) => {
+    if (terminal.isRunning()) throw new Error("Stop the running terminal command before starting project tests.");
+    return projectTests.run(event.sender.id, token);
+  });
+  handle("project-test:cancel", (event) => projectTests.stop(event.sender.id));
 
   handle("ai:propose", (payload) => ai.propose(payload));
   handle("ai:agent", (payload, event) =>
@@ -381,7 +393,10 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => terminal.dispose());
+app.on("before-quit", () => {
+  projectTests.dispose();
+  terminal.dispose();
+});
 
 process.on("uncaughtException", (error) => {
   console.error("MAIN ERROR:", error);

@@ -22,6 +22,7 @@ import { ChatView } from "./components/ChatView";
 import { CodeEditor } from "./components/CodeEditor";
 import { DiffView } from "./components/DiffView";
 import { NewEntryDialog } from "./components/NewEntryDialog";
+import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar, type SidebarView } from "./components/Sidebar";
@@ -83,6 +84,7 @@ export default function App() {
   const [view, setView] = useState<SidebarView>("files");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [projectTestOpen, setProjectTestOpen] = useState(false);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [git, setGit] = useState<GitStatus | null>(null);
@@ -929,6 +931,11 @@ export default function App() {
           },
         },
         {
+          label: "Review project test…",
+          disabled: !root || terminalRunning,
+          onSelect: () => setProjectTestOpen(true),
+        },
+        {
           label: "Run Build (npm run build)",
           disabled: !root || terminalRunning,
           onSelect: () => {
@@ -970,6 +977,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (projectTestOpen) return;
       if (event.key === "Escape" && settingsOpen) {
         setSettingsOpen(false);
         return;
@@ -1262,10 +1270,15 @@ export default function App() {
                     </span>
                   ))}
                   {lastApplied ? (
-                    <button type="button" className="undo-chip" onClick={() => void undoAccepted()}>
-                      <Undo2 size={11} />
-                      Undo AI edit
-                    </button>
+                    <>
+                      <button type="button" className="undo-chip" onClick={() => void undoAccepted()}>
+                        <Undo2 size={11} />
+                        Undo AI edit
+                      </button>
+                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen(true)} disabled={terminalRunning}>
+                        Review test…
+                      </button>
+                    </>
                   ) : null}
                 </div>
               ) : null}
@@ -1362,6 +1375,7 @@ export default function App() {
         onSelect={(path) => void openFile(path)}
         onClose={() => setQuickOpen(false)}
       />
+      {projectTestOpen ? <ProjectTestDialog onClose={() => setProjectTestOpen(false)} /> : null}
       <NewEntryDialog
         open={newEntry !== null}
         type={newEntry ?? "file"}
