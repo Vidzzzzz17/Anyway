@@ -2,12 +2,16 @@ import type { FocusedEdit } from "../bridge";
 import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import { ArrowUpRight, Search, Sparkles, X } from "lucide-react";
 import type { NavigationKind } from "../bridge";
 import { identifierAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
+import { projectImportTail } from "../project-tab";
 import { TabCompletionQueue, type TabContext } from "../tab-completion";
+
+type ProjectFiles = { root: string; paths: readonly string[] };
 
 type Props = {
   filePath: string;
@@ -20,25 +24,28 @@ type Props = {
   onChange?: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
   onInlineEdit?: (request: string, selection: FocusedEdit) => void;
+  projectFiles?: ProjectFiles;
   onComplete?: (context: TabContext, signal: AbortSignal) => Promise<string>;
 };
 
-type Suggestion = { pos: number; text: string } | null;
-type EditorSnapshot = TabContext & { doc: Text; pos: number };
+type Suggestion = { pos: number; text: string; source: "project" | "model" } | null;
+type EditorSnapshot = TabContext & { doc: Text; pos: number; source: "project" | "model"; project?: ProjectFiles };
 
 const setSuggestion = StateEffect.define<Suggestion>();
 
 class GhostText extends WidgetType {
-  constructor(readonly text: string) {
+  constructor(readonly text: string, readonly source: "project" | "model") {
     super();
   }
   eq(other: GhostText) {
-    return other.text === this.text;
+    return other.text === this.text && other.source === this.source;
   }
   toDOM() {
     const span = document.createElement("span");
     span.className = "cm-ghost";
     span.textContent = this.text;
+    span.dataset.source = this.source;
+    if (this.source === "project") span.title = "Workspace file suggestion (local)";
     return span;
   }
 }
@@ -53,7 +60,7 @@ const suggestionField = StateField.define<Suggestion>({
   provide: (field) =>
     EditorView.decorations.from(field, (value) =>
       value
-        ? Decoration.set([Decoration.widget({ widget: new GhostText(value.text), side: 1 }).range(value.pos)])
+        ? Decoration.set([Decoration.widget({ widget: new GhostText(value.text, value.source), side: 1 }).range(value.pos)])
         : Decoration.none,
     ),
 });
@@ -66,10 +73,12 @@ function currentIdentifier(view: EditorView) {
     range.empty ? undefined : view.state.sliceDoc(range.from, range.to));
 }
 
-export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete }: Props) {
+export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete, projectFiles }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const valueRef = useRef(value);
+  const projectFilesRef = useRef(projectFiles);
+  projectFilesRef.current = projectFiles;
   const callbacks = useRef({ onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation });
   callbacks.current = { onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation };
   valueRef.current = value;
@@ -100,8 +109,9 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
             (context, signal) => callbacks.current.onComplete?.(context, signal) ?? Promise.resolve(""),
             (context, text) => {
               const selection = view.state.selection.main;
-              if (!view.hasFocus || view.state.doc !== context.doc || !selection.empty || selection.head !== context.pos) return;
-              view.dispatch({ effects: setSuggestion.of({ pos: context.pos, text }) });
+              if (!view.hasFocus || view.state.doc !== context.doc || !selection.empty || selection.head !== context.pos ||
+                  (context.project && context.project !== projectFilesRef.current)) return;
+              view.dispatch({ effects: setSuggestion.of({ pos: context.pos, text, source: context.source }) });
             },
           );
         }
@@ -134,7 +144,35 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
           const { state } = this.view;
           const selection = state.selection.main;
           const pos = selection.head;
-          if (!this.view.hasFocus || !selection.empty || pos !== state.doc.lineAt(pos).to) {
+          if (!this.view.hasFocus || !selection.empty) {
+            this.queue.cancel();
+            return;
+          }
+          const line = state.doc.lineAt(pos);
+          const project = projectFilesRef.current;
+          if (project && pos - line.from < 500) {
+            const before = state.sliceDoc(line.from, pos);
+            const after = state.sliceDoc(pos, Math.min(line.to, pos + 1));
+            const closedImport = before.match(/^(.*)(['"])[; ]*$/);
+            const tail = closedImport
+              ? (projectImportTail(project.root, filePath, project.paths, closedImport[1], closedImport[2]) === "" ? "" : null)
+              : projectImportTail(project.root, filePath, project.paths, before, after);
+            if (tail !== null) {
+              const tree = syntaxTree(state);
+              let token = tree.resolveInner(line.from + before.search(/\S/), 1);
+              let suitable = tree.length >= pos;
+              while (token) {
+                if (/Comment|TemplateString|String/.test(token.name)) suitable = false;
+                if (!token.parent) break;
+                token = token.parent;
+              }
+              if (suitable) {
+                this.queue.schedule({ doc: state.doc, pos, prefix: "", suffix: "", source: "project", project }, tail);
+                return;
+              }
+            }
+          }
+          if (pos !== line.to) {
             this.queue.cancel();
             return;
           }
@@ -144,7 +182,7 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
             return;
           }
           const suffix = state.sliceDoc(pos, Math.min(state.doc.length, pos + 400));
-          this.queue.schedule({ doc: state.doc, pos, prefix, suffix });
+          this.queue.schedule({ doc: state.doc, pos, prefix, suffix, source: "model" });
         }
       },
     );
@@ -214,6 +252,13 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     // The parent remounts this component per file (key={path}), so the view is created once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, readOnly]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view?.state.field(suggestionField, false)?.source === "project") {
+      view.dispatch({ effects: setSuggestion.of(null) });
+    }
+  }, [projectFiles]);
 
   useEffect(() => {
     const view = viewRef.current;
