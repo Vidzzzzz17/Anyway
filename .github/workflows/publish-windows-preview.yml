@@ -1,0 +1,46 @@
+name: Publish verified Anyway Windows preview
+
+on:
+  push:
+    branches: [release/publish-anyway-windows-preview]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify the successful Windows smoke run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/49136581192 --jq '.head_sha + " " + .conclusion')" = '87d35ab148f68e98b81eccf2dddacca5e5b24cf6 success'
+      - uses: actions/download-artifact@v4
+        with:
+          name: anyway-windows-verified
+          run-id: 49136581192
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: windows
+      - name: Check digest and publish the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: windows
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          Public prerelease of the **Anyway Windows x64 desktop editor**.
+
+          **Download `Anyway-Setup-0.1.0-x64.exe`** below. This installer is **unsigned**; Windows may show a publisher or SmartScreen warning. Verify the SHA-256 against `SHA256SUMS.txt` before installing.
+
+          The editor opens local project folders. For AI features, connect an installed Ollama model or configure your own OpenRouter or Vercel AI Gateway credentials in Settings. GitHub OAuth is not included in this build.
+
+          Built from [`1e6a3cc`](https://github.com/vidit5791/Anyway-/commit/1e6a3ccb3440b5b24f4aed7f948445604e84f114). The exact installer was [installed and launched successfully on a clean Windows GitHub Actions runner](https://github.com/vidit5791/Anyway-/actions/runs/49136581192).
+          NOTES
+          gh release create windows-preview-0.1.0 Anyway-Setup-0.1.0-x64.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target 1e6a3ccb3440b5b24f4aed7f948445604e84f114 \
+            --title 'Anyway 0.1.0 · Windows preview' --prerelease --latest=false --notes-file notes.md
+
