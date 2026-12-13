@@ -121,7 +121,7 @@ try {
       assert.equal(readFileSync(file('second.ts'),'utf8'),second);
     };
     await request();
-    await click('.agent-file-row button','second.ts');
+    assert(await val('(()=>{const row=[...document.querySelectorAll(".agent-file-row")].find(x=>x.textContent.includes("second.ts"));const b=row?.querySelector("button");if(!b)return false;b.click();return true})()'), 'second-file review control missing');
     await until(()=>has('.diff-view'),'second file diff absent');
     const stat=await val('({lines:[...document.querySelectorAll(".diff-stats span")].map(x=>x.textContent), title:document.querySelector(".diff-title")?.textContent})');
     assert.match(stat.title,/second\.ts/);
