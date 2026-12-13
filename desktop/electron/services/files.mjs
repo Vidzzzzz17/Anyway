@@ -28,6 +28,7 @@ const MAX_READ = 2 * 1024 * 1024;
 const MAX_SEARCH_FILE = 300 * 1024;
 
 let activeRoot = null;
+let navigationWorkspace = null;
 let watcher = null;
 let changeHandler = null;
 
@@ -37,6 +38,10 @@ export function setChangeHandler(fn) {
 
 export function getRoot() {
   return activeRoot;
+}
+
+export function getNavigationWorkspace() {
+  return navigationWorkspace;
 }
 
 function assertInside(target) {
@@ -80,7 +85,9 @@ export async function openFolderAt(dir) {
   const root = path.resolve(dir);
   const stat = await fs.stat(root);
   if (!stat.isDirectory()) throw new Error("That is not a folder.");
+  const realRoot = await fs.realpath(root);
   activeRoot = root;
+  navigationWorkspace = { root, realRoot };
   startWatch();
   return { root, name: path.basename(root) };
 }
