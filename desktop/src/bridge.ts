@@ -33,6 +33,23 @@ export type Proposal = {
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[] };
 
+export type SymbolLocation = {
+  path: string;
+  relative: string;
+  line: number;
+  column: number;
+  text: string;
+  kind: "definition" | "reference";
+};
+export type SymbolLookup = {
+  definitions: SymbolLocation[];
+  references: SymbolLocation[];
+  filesScanned: number;
+  limited: boolean;
+};
+export type SymbolRequest = { symbol: string; activePath?: string; buffer?: string };
+export type NavigationKind = "definition" | "reference";
+
 export type SearchResult = { path: string; relative: string; line: number; text: string };
 
 export type RankedFile = { path: string; relative: string; score: number };
@@ -127,6 +144,8 @@ export type AnywayApi = {
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
+    symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
+    readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
     onChanged: (callback: () => void) => Unsubscribe;
   };

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
-import { Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Search, Sparkles, X } from "lucide-react";
+import type { NavigationKind } from "../bridge";
+import { identifierAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
 import { TabCompletionQueue, type TabContext } from "../tab-completion";
 
@@ -11,6 +13,10 @@ type Props = {
   filePath: string;
   value: string;
   readOnly?: boolean;
+  jump?: { line: number; column: number; symbol: string; id: number };
+  focusRequest?: number;
+  onStaleNavigation?: () => void;
+  onNavigation?: (kind: NavigationKind, symbol: string | null) => void;
   onChange?: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
   onInlineEdit?: (request: string, selection: FocusedEdit) => void;
@@ -52,16 +58,31 @@ const suggestionField = StateField.define<Suggestion>({
     ),
 });
 
-export function CodeEditor({ filePath, value, readOnly = false, onChange, onCursor, onInlineEdit, onComplete }: Props) {
+function currentIdentifier(view: EditorView) {
+  const range = view.state.selection.main;
+  if (range.to - range.from > 120) return null;
+  const line = view.state.doc.lineAt(range.head);
+  return identifierAt(line.text, range.head - line.from,
+    range.empty ? undefined : view.state.sliceDoc(range.from, range.to));
+}
+
+export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const valueRef = useRef(value);
-  const callbacks = useRef({ onChange, onCursor, onInlineEdit, onComplete });
-  callbacks.current = { onChange, onCursor, onInlineEdit, onComplete };
+  const callbacks = useRef({ onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation });
+  callbacks.current = { onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation };
   valueRef.current = value;
   const [prompt, setPrompt] = useState<string | null>(null);
   const selectionRef = useRef<FocusedEdit | null>(null);
   const promptInput = useRef<HTMLInputElement>(null);
+  const canNavigate = !readOnly && !!onNavigation && supportsSymbols(filePath);
+
+  function lookup(view: EditorView, kind: NavigationKind) {
+    if (readOnly || !callbacks.current.onNavigation || !supportsSymbols(filePath)) return false;
+    callbacks.current.onNavigation(kind, currentIdentifier(view));
+    return true;
+  }
 
   useEffect(() => {
     if (prompt !== null) requestAnimationFrame(() => promptInput.current?.focus());
@@ -136,6 +157,8 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
         EditorState.readOnly.of(readOnly),
         Prec.highest(
           keymap.of([
+            { key: "F12", run: (view) => lookup(view, "definition") },
+            { key: "Shift-F12", run: (view) => lookup(view, "reference") },
             {
               key: "Mod-k",
               run: (view) => {
@@ -205,6 +228,27 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
     });
   }, [value]);
 
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !jump) return;
+    const line = view.state.doc.line(Math.max(1, Math.min(jump.line, view.state.doc.lines)));
+    const from = Math.min(line.to, line.from + Math.max(0, jump.column - 1));
+    const to = from + jump.symbol.length;
+    view.focus();
+    if (to > line.to || view.state.sliceDoc(from, to) !== jump.symbol) {
+      callbacks.current.onStaleNavigation?.();
+      return;
+    }
+    view.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(from, { y: "center" }),
+    });
+  }, [jump]);
+
+  useEffect(() => {
+    if (focusRequest) viewRef.current?.focus();
+  }, [focusRequest]);
+
   const submitInline = () => {
     if (prompt === null) return;
     const text = prompt.trim();
@@ -215,6 +259,18 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
 
   return (
     <div className="editor-host" ref={host}>
+      {canNavigate ? (
+        <div className="symbol-toolbar" aria-label="Code navigation">
+          <button type="button" className="icon-button" title="Go to possible definition (F12)"
+            aria-label="Go to possible definition" onClick={() => viewRef.current && lookup(viewRef.current, "definition")}>
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button" title="Search references (Shift+F12)"
+            aria-label="Search references" onClick={() => viewRef.current && lookup(viewRef.current, "reference")}>
+            <Search size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {prompt !== null ? (
         <div className="inline-edit">
           <Sparkles size={14} />

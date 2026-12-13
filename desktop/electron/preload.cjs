@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("anyway", {
     applyReviewed: (changes) => invoke("fs:applyReviewed", changes),
     create: (parent, name, type) => invoke("fs:create", parent, name, type),
     search: (query) => invoke("fs:search", query),
+    symbols: (request) => invoke("fs:symbols", request),
+    readSymbolTarget: (filePath) => invoke("fs:readSymbolTarget", filePath),
     rank: (query, limit) => invoke("fs:rank", query, limit),
     onChanged: (callback) => listen("fs:changed", callback),
   },

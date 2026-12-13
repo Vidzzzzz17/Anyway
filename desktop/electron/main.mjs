@@ -3,6 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
+import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
 import { ProjectTestRunner } from "./services/project-test.mjs";
@@ -111,6 +112,18 @@ function registerIpc(win) {
   handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:search", (query) => files.search(query));
+  let symbolRequest = 0;
+  handle("fs:symbols", (request) => {
+    const workspace = files.getNavigationWorkspace();
+    const id = ++symbolRequest;
+    return searchSymbols(workspace, request, () => files.getNavigationWorkspace() === workspace && symbolRequest === id);
+  });
+  handle("fs:readSymbolTarget", async (filePath) => {
+    const workspace = files.getNavigationWorkspace();
+    const snapshot = await readNavigationTarget(workspace, filePath);
+    if (workspace !== files.getNavigationWorkspace()) throw new Error("The workspace changed before the file opened.");
+    return snapshot;
+  });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
 
   handle("git:status", () => git.status());
@@ -216,6 +229,11 @@ app.whenReady().then(async () => {
         const outDir = path.join(process.cwd(), "artifacts");
         fs.mkdirSync(outDir, { recursive: true });
         fs.writeFileSync(path.join(outDir, "smoke.png"), image.toPNG());
+
+        if (process.env.ANYWAY_SMOKE_NAVIGATION === "1") {
+          const { smokeSymbols } = await import("./services/symbol-navigation-smoke.mjs");
+          await smokeSymbols(mainWindow.webContents);
+        }
 
         if (process.env.ANYWAY_SMOKE_FLOW === "1") {
           const clicked = await mainWindow.webContents.executeJavaScript(

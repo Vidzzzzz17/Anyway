@@ -16,10 +16,13 @@ import {
   type ReviewedProposal,
   type ReviewSnapshot,
   type SearchResult,
+  type NavigationKind,
+  type SymbolLocation,
   type Settings,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { CodeEditor } from "./components/CodeEditor";
+import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
 import { DiffView } from "./components/DiffView";
 import { NewEntryDialog } from "./components/NewEntryDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
@@ -107,6 +110,10 @@ export default function App() {
   const [agentSteps, setAgentSteps] = useState<string[]>([]);
   const [lastRequest, setLastRequest] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [symbolPanel, setSymbolPanel] = useState<SymbolPanel | null>(null);
+  const [symbolJump, setSymbolJump] = useState<(SymbolLocation & { symbol: string; id: number }) | undefined>();
+  const [editorFocusRequest, setEditorFocusRequest] = useState(0);
+  const symbolEpoch = useRef(0);
   const [quickOpen, setQuickOpen] = useState(false);
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -244,6 +251,9 @@ export default function App() {
   const adoptFolder = useCallback(
     async (folder: Folder) => {
       setRoot(folder);
+      ++symbolEpoch.current;
+      setSymbolPanel(null);
+      setSymbolJump(undefined);
       setDirs({});
       setExpanded(new Set([folder.root]));
       setTabs([]);
@@ -430,18 +440,18 @@ export default function App() {
   }, [loadDir]);
 
   const openFile = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, navigationTarget = false) => {
       setDiffState(null);
       setSurface("editor");
-      if (proposal && !proposal.files.some((file) => file.fileName === filePath)) {
+      if (!navigationTarget && proposal && !proposal.files.some((file) => file.fileName === filePath)) {
         resetAgent();
       }
-      if (tabsRef.current.some((tab) => tab.path === filePath)) {
+      if (!navigationTarget && tabsRef.current.some((tab) => tab.path === filePath)) {
         setActivePath(filePath);
-        return;
+        return true;
       }
       try {
-        const file = await api.fs.read(filePath);
+        const file = navigationTarget ? await api.fs.readSymbolTarget(filePath) : await api.fs.read(filePath);
         setTabs((prev) =>
           prev.some((tab) => tab.path === filePath)
             ? prev
@@ -449,12 +459,53 @@ export default function App() {
         );
         setActivePath(filePath);
         setCursor({ line: 1, column: 1 });
+        return true;
       } catch (error) {
         setNotice(errorMessage(error));
+        return false;
       }
     },
     [proposal, resetAgent],
   );
+
+  const dismissSymbols = useCallback(() => {
+    ++symbolEpoch.current;
+    setSymbolPanel(null);
+    setEditorFocusRequest((id) => id + 1);
+  }, []);
+
+  const jumpToSymbol = useCallback(async (location: SymbolLocation, symbol: string) => {
+    const id = ++symbolEpoch.current;
+    if (await openFile(location.path, true) && id === symbolEpoch.current) {
+      setSymbolPanel(null);
+      setSymbolJump({ ...location, id, symbol });
+    }
+  }, [openFile]);
+
+  const navigateSymbol = useCallback(async (kind: NavigationKind, symbol: string | null) => {
+    if (!root || !symbol) {
+      setNotice(root ? "Select an identifier or put the caret on one." : "Open a folder to search its symbols.");
+      return;
+    }
+    const id = ++symbolEpoch.current;
+    setSymbolPanel({ kind, symbol, state: "loading" });
+    const active = tabsRef.current.find((tab) => tab.path === activeRef.current);
+    try {
+      const results = await api.fs.symbols({
+        symbol,
+        ...(active && active.content !== active.saved && active.content.length <= 160 * 1024
+          ? { activePath: active.path, buffer: active.content }
+          : {}),
+      });
+      if (id !== symbolEpoch.current) return;
+      setSymbolPanel({ kind, symbol, state: "ready", results });
+      if (kind === "definition" && results.definitions.length === 1 && !results.limited &&
+          active?.path === activeRef.current)
+        await jumpToSymbol(results.definitions[0], symbol);
+    } catch (error) {
+      if (id === symbolEpoch.current) setSymbolPanel({ kind, symbol, state: "error", message: errorMessage(error) });
+    }
+  }, [jumpToSymbol, root]);
 
   const closeTab = useCallback((filePath: string) => {
     const current = tabsRef.current;
@@ -1290,6 +1341,10 @@ export default function App() {
                     key={active.path}
                     filePath={active.path}
                     value={active.content}
+                    jump={symbolJump?.path === active.path ? symbolJump : undefined}
+                    focusRequest={editorFocusRequest}
+                    onStaleNavigation={() => setNotice("The symbol moved. Run code navigation again.")}
+                    onNavigation={root ? (kind, symbol) => void navigateSymbol(kind, symbol) : undefined}
                     onChange={handleEditorChange}
                     onCursor={(line, column) => setCursor({ line, column })}
                     onInlineEdit={(request, selection) => {
@@ -1331,6 +1386,15 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                {!diffState && symbolPanel ? (
+                  <SymbolNavigation panel={symbolPanel} onClose={dismissSymbols}
+                    onChoose={(location) => void jumpToSymbol(location, symbolPanel.symbol)}
+                    onSwitch={() => {
+                      if (symbolPanel.state === "ready") setSymbolPanel({ ...symbolPanel,
+                        kind: symbolPanel.kind === "definition" ? "reference" : "definition" });
+                    }}
+                  />
+                ) : null}
               </div>
             </>
           )}
