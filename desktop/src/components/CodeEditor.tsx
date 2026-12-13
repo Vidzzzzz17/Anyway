@@ -1,10 +1,11 @@
-import type { FocusedEdit } from "../bridge";
+import { api, type FocusedEdit } from "../bridge";
+import { lintGutter, lintKeymap, linter, openLintPanel } from "@codemirror/lint";
 import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
-import { ArrowUpRight, Pencil, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, ListChecks, Pencil, Search, Sparkles, X } from "lucide-react";
 import type { NavigationKind, SymbolPosition } from "../bridge";
 import { identifierRangeAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
@@ -88,6 +89,8 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
   const selectionRef = useRef<FocusedEdit | null>(null);
   const promptInput = useRef<HTMLInputElement>(null);
   const canNavigate = !readOnly && !!onNavigation && supportsSymbols(filePath);
+  const syntaxExtension = filePath.split(/[\\/]/).at(-1)?.match(/\.([cm]?[jt]s|[jt]sx)$/i)?.[1].toLowerCase();
+  const canCheckSyntax = !readOnly && !!syntaxExtension;
 
   function lookup(view: EditorView, kind: NavigationKind) {
     if (readOnly || !callbacks.current.onNavigation || !supportsSymbols(filePath)) return false;
@@ -194,6 +197,22 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
         basicSetup,
         highlightExtension(),
         language.of(languageFor(filePath)),
+        ...(canCheckSyntax && syntaxExtension ? [
+          lintGutter(),
+          keymap.of(lintKeymap),
+          linter(async (view) => {
+            const doc = view.state.doc;
+            if (doc.length > 160 * 1024) return [];
+            try {
+              const problems = await api.fs.syntax(syntaxExtension, doc.toString());
+              return (problems ?? []).map(({ from, to, message, code }) => ({
+                from, to, severity: "error" as const, message, source: `Syntax TS${code}`,
+              }));
+            } catch {
+              return [];
+            }
+          }, { delay: 650 }),
+        ] : []),
         EditorState.readOnly.of(readOnly),
         Prec.highest(
           keymap.of([
@@ -309,6 +328,12 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     <div className="editor-host" ref={host}>
       {canNavigate ? (
         <div className="symbol-toolbar" aria-label="Code navigation">
+          {canCheckSyntax ? (
+            <button type="button" className="icon-button" title="Current file syntax problems (F8: next problem)"
+              aria-label="Show syntax problems" onClick={() => viewRef.current && openLintPanel(viewRef.current)}>
+              <ListChecks size={14} aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" className="icon-button" title="Go to definition (F12)"
             aria-label="Go to definition" onClick={() => viewRef.current && lookup(viewRef.current, "definition")}>
             <ArrowUpRight size={14} aria-hidden="true" />

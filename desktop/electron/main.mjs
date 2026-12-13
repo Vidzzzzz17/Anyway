@@ -3,6 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
+import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
@@ -112,6 +113,17 @@ function registerIpc(win) {
   handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:search", (query) => files.search(query));
+  let syntaxRequest = 0;
+  handle("fs:syntax", (extension, buffer, event) => {
+    if (event.sender !== win.webContents ||
+        typeof extension !== "string" || !/^(?:[cm]?[jt]s|[jt]sx)$/.test(extension) ||
+        typeof buffer !== "string" || buffer.length > 160 * 1024 ||
+        Buffer.byteLength(buffer) > 160 * 1024) return null;
+    const id = ++syntaxRequest;
+    const sender = event.sender;
+    return runCompilerNavigation({ mode: "syntax", extension, buffer },
+      () => !sender.isDestroyed() && syntaxRequest === id);
+  });
   let symbolRequest = 0;
   handle("fs:symbols", (request) => {
     const workspace = files.getNavigationWorkspace();

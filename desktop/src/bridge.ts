@@ -33,6 +33,8 @@ export type Proposal = {
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[] };
 
+export type SyntaxProblem = { from: number; to: number; code: number; message: string };
+
 export type SymbolLocation = {
   path: string;
   relative: string;
@@ -154,6 +156,7 @@ export type AnywayApi = {
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
+    syntax: (extension: string, buffer: string) => Promise<SyntaxProblem[] | null>;
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;

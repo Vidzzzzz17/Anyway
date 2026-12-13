@@ -32,6 +32,7 @@
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/language": "^6.11.3",
+    "@codemirror/lint": "6.9.8",
     "@codemirror/state": "^6.5.2",
     "@lezer/highlight": "^1.2.1",
     "@types/node": "^22.16.5",

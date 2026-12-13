@@ -38,6 +38,7 @@ writeFileSync(file('project-check.test.mjs'), [
 ].join('\n'));
 writeFileSync(file('pretest-fixture.mjs'), "import fs from 'node:fs'; fs.writeFileSync('unapproved-hook.txt', 'unexpected');\n");
 execFileSync('git', ['init','-q'], {cwd:project});
+writeFileSync(file('syntax.ts'), '// First line\nexport const start: number = 2;');
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
 
@@ -130,6 +131,22 @@ try {
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  {
+    await open('syntax.ts'); await editor();
+    await key('a','KeyA',65,2);
+    await cmd('Input.insertText',{text:'// First line\nexport const broken: number = ;'});
+    await until(()=>has('.cm-lint-marker-error'),'live syntax gutter did not identify the error');
+    await click('[aria-label="Show syntax problems"]');
+    await until(()=>val('document.querySelector(".cm-panel-lint")?.textContent.includes("Expression expected")'),'diagnostic message missing');
+    await editor(); await key('F8','F8',119);
+    await until(()=>val('document.querySelector(".cm-activeLine")?.textContent.includes("export const broken")'),'F8 did not reach the syntax problem');
+    await key('a','KeyA',65,2);
+    const restored = '// First line\nexport const start: number = 2;';
+    await cmd('Input.insertText',{text:restored});
+    await until(()=>val('document.querySelector(".cm-panel-lint")?.textContent.includes("No diagnostics") && !document.querySelector(".cm-lint-marker-error")'),'stale syntax marker after correction');
+    assert.equal(readFileSync(file('syntax.ts'),'utf8'),restored);
+    console.log('PASS unsaved TypeScript syntax problems appear, navigate, and clear after correction');
+  }
   const approvalDetails=async()=>{
     await until(()=>val('document.querySelector(".project-test-dialog[open]")?.textContent.includes("node --experimental-strip-types --test project-check.test.mjs")'),'exact test script was not displayed');
     assert(await val('document.querySelector(".project-test-dialog[open]")?.textContent.includes('+JSON.stringify(project)+')'),'working directory was not displayed');
