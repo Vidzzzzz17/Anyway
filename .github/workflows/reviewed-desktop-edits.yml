@@ -23,6 +23,7 @@ jobs:
       - run: node --experimental-strip-types --test desktop/tests/reviewed-files.test.mjs desktop/tests/tab-completion.test.mjs desktop/tests/project-test.test.mjs desktop/tests/test-failure-locations.test.mjs
       - run: npm ci
         working-directory: desktop
+      - run: node --test desktop/tests/agent-changes.test.mjs
       - run: npm run typecheck
         working-directory: desktop
       - run: npm run build

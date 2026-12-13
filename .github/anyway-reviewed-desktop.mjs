@@ -32,11 +32,13 @@ writeFileSync(file('project-check.test.mjs'), [
   'import assert from "node:assert/strict";',
   'import { appendFileSync } from "node:fs";',
   'import { CANDIDATE } from "./sample.ts";',
+  'import { LABEL_TEST } from "./second.ts";',
   'appendFileSync("test-launch.log", CANDIDATE + "\\n");',
-  'test("the reviewed export has the expected value", () => assert.equal(CANDIDATE, "after"));',
+  'test("the reviewed export has the expected value", () => { assert.equal(CANDIDATE, "after"); assert.equal(LABEL_TEST, CANDIDATE); });',
   '',
 ].join('\n'));
 writeFileSync(file('pretest-fixture.mjs'), "import fs from 'node:fs'; fs.writeFileSync('unapproved-hook.txt', 'unexpected');\n");
+const originalTest = readFileSync(file('project-check.test.mjs'),'utf8');
 execFileSync('git', ['init','-q'], {cwd:project});
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
@@ -90,12 +92,12 @@ const mock = createServer(async (req,res) => {
         assert.match(history,/MATCHES for CANDIDATE[\s\S]*sample\.ts/);
         seen.push('read-sample'); answer={action:'read',path:'sample.ts'};
       } else if(!history.includes('FILE second.ts')) {
-        assert.match(history,/export const CANDIDATE/);
+        assert.match(input.files.find(item=>item.name==='sample.ts')?.content??'',/export const CANDIDATE/);
         seen.push('read-second'); answer={action:'read',path:'second.ts'};
       } else {
-        assert.match(history,/export const LABEL_TEST/);
+        assert.match(input.files.find(item=>item.name==='second.ts')?.content??'',/export const LABEL_TEST/);
         seen.push('two-file-proposal');
-        answer={action:'final',summary:'Update both fixtures',plan:['Edit two imports'],files:[{fileName:'sample.ts',content:revised},{fileName:'second.ts',content:revised2}]};
+        answer={action:'final',summary:'Update both fixtures',plan:['Edit two imports'],files:[{fileName:'sample.ts',edits:[{before:'"before"',after:'"after"'}]},{fileName:'second.ts',edits:[{before:'"before"',after:'"after"'}]}]};
       }
     }
     res.end(JSON.stringify({message:{role:'assistant',content:typeof answer==='string'?answer:JSON.stringify(answer)}}));
@@ -237,6 +239,7 @@ try {
     await click('.project-test-dialog button','Run npm test');
     await until(()=>val('document.querySelector(".project-test-status")?.textContent.includes("Passed (exit 0)")'),'passing npm exit was not reported',25000);
     assert.equal(readFileSync(file('test-launch.log'),'utf8'),'before\nafter\n');
+    assert.equal(readFileSync(file('project-check.test.mjs'),'utf8'),originalTest);
     assert(await val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("the reviewed export has the expected value")'),'test output was absent');
     assert.equal(existsSync(file('unapproved-hook.txt')),false);
     await closeTest();
