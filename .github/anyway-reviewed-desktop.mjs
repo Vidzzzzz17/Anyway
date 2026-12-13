@@ -21,7 +21,7 @@ mkdirSync(file('modules'));
 writeFileSync(file('modules/local-helper.ts'), 'export const moduleProbe = true;\n');
 writeFileSync(file('tab.ts'), '');
 const identifierFixture = 'const invoiceSubtotal = 34;\n';
-writeFileSync(file('identifier-tab.ts'), '');
+writeFileSync(file('ordinary-identifier.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
 writeFileSync(file('package.json'), JSON.stringify({
@@ -58,7 +58,7 @@ const mock = createServer(async (req,res) => {
     if(system.includes('code completion engine')) {
       seen.push('completion');
       const before = input.before.trim();
-      if (input.file === 'identifier-tab.ts') seen.push('identifier-source-reached-provider');
+      if (input.file === 'ordinary-identifier.ts') seen.push('identifier-source-reached-provider');
       if (input.file === 'module-consumer.ts') seen.push('project-source-reached-provider');
 
       if (before.endsWith('const old =') || before.endsWith('const esc =')) {
@@ -326,7 +326,7 @@ try {
     assert.equal(seen.includes('project-source-reached-provider'),false);
   });
   await phase('Local identifier Tab completes normal code without the model', async () => {
-    await open('identifier-tab.ts');
+    await open('ordinary-identifier.ts');
     await editor();
     await val(`window.identifierTabLatency = new Promise(resolve => {
       const start = performance.now();
@@ -344,10 +344,10 @@ try {
     console.log('Identifier ghost visible after '+Math.round(observed.ms)+'ms including DevTools typing; no model wait');
     await delay(600);
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
-    assert.equal(readFileSync(file('identifier-tab.ts'), 'utf8'), '');
+    assert.equal(readFileSync(file('ordinary-identifier.ts'), 'utf8'), '');
     await key('Tab','Tab',9);
     await key('s','KeyS',83,2);
-    await fresh('identifier-tab.ts', identifierFixture+'const total = invoiceSubtotal');
+    await fresh('ordinary-identifier.ts', identifierFixture+'const total = invoiceSubtotal');
     await delay(600);
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
   });
