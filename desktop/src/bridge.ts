@@ -109,11 +109,13 @@ export type ProjectTestPreview = {
   command: string;
   timeoutMs: number;
 };
+export type ProjectTestLocation = Omit<SymbolLocation, "kind">;
 export type ProjectTestResult = {
   status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
   exitCode: number | null;
   output: string;
   truncated: boolean;
+  locations: ProjectTestLocation[];
 };
 
 type Unsubscribe = () => void;

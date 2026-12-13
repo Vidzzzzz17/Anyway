@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, type ProjectTestPreview, type ProjectTestResult } from "../bridge";
+import { api, errorMessage, type ProjectTestPreview, type ProjectTestResult, type ProjectTestLocation } from "../bridge";
 
-export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
+export function ProjectTestDialog({ onClose, onOpenFrame }: {
+  onClose: () => void;
+  onOpenFrame: (frame: ProjectTestLocation) => Promise<void>;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef(false);
   const [preview, setPreview] = useState<ProjectTestPreview | null>(null);
@@ -11,6 +14,7 @@ export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [review, setReview] = useState(0);
+  const [opening, setOpening] = useState(false);
 
   useEffect(() => {
     const modal = dialog.current;
@@ -59,6 +63,15 @@ export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const openFrame = async (frame: ProjectTestLocation) => {
+    if (opening) return;
+    setOpening(true);
+    setError("");
+    try { await onOpenFrame(frame); }
+    catch (error) { setError(errorMessage(error)); }
+    finally { setOpening(false); }
+  };
+
   const status = result && {
     passed: "Passed",
     failed: "Failed",
@@ -102,6 +115,18 @@ export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
             <p role="status" className="project-test-status">
               <strong>{status}{result.exitCode === null ? "" : ` (exit ${result.exitCode})`}</strong>
             </p>
+            {result.locations.length > 0 ? (
+              <section aria-label="Reported workspace frames">
+                <p className="field-label">Open a reported stack frame</p>
+                {result.locations.map((frame) => (
+                  <button type="button" className="ghost-button project-test-frame"
+                    key={`${frame.path}:${frame.line}:${frame.column}`}
+                    disabled={opening} onClick={() => void openFrame(frame)}>
+                    {frame.relative}:{frame.line}:{frame.column}
+                  </button>
+                ))}
+              </section>
+            ) : null}
             {result.truncated ? <p>Older output was omitted to keep this view responsive.</p> : null}
             <pre className="terminal-output" style={{ maxHeight: "16rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result.output || "No output."}</pre>
           </section>

@@ -146,7 +146,10 @@ try {
     await until(()=>val('document.querySelector(".project-test-status")?.textContent.includes("Failed (exit 1)")'),'failing npm exit was not reported',25000);
     assert(await val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("the reviewed export has the expected value")'),'test output was absent');
     assert.equal(existsSync(file('unapproved-hook.txt')),false);
-    await closeTest();
+    await until(()=>val('[...document.querySelectorAll(".project-test-frame")].some(button=>button.textContent.includes("project-check.test.mjs:"))'),'real stack location missing');
+    await click('.project-test-frame','project-check.test.mjs:');
+    await until(()=>val('!document.querySelector(".project-test-dialog") && document.querySelector(".cm-activeLine")?.textContent.includes("the reviewed export has the expected value")'),'stack frame did not focus the exact failing line');
+    console.log('PASS real npm failure stack frame opened its exact source line');
   });
   await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
     await open('tab.ts');await editor();

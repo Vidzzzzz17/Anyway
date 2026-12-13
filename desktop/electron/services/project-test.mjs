@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { testFailureLocations } from "./test-failure-locations.mjs";
 
 const APPROVAL_MS = 90_000;
 const TEST_TIMEOUT_MS = 60_000;
@@ -116,8 +117,10 @@ export class ProjectTestRunner {
       await checked();
       const runtime = await findRuntime(approval.root);
       await checked();
-      if (state.reason) return { status: state.reason, exitCode: null, output: "", truncated: false };
-      return await this.execute(state, approval.root, runtime);
+      if (state.reason) return { status: state.reason, exitCode: null, output: "", truncated: false, locations: [] };
+      const result = await this.execute(state, approval.root, runtime);
+      const locations = result.status === "failed" ? await testFailureLocations(approval.root, result.output) : [];
+      return { ...result, locations };
     } finally {
       if (this.active === state) this.active = null;
     }
