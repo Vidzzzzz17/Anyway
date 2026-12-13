@@ -44,4 +44,4 @@ npm run package:mac  # DMG for x64 + arm64; must run on macOS
 
 macOS DMGs cannot be cross-built from Windows. The `Desktop installers` GitHub Actions workflow builds the Windows NSIS installer and the macOS DMG (x64 + arm64) on their native runners when a `v*` tag is pushed or the workflow is run manually. Builds are unsigned until code-signing certificates are configured.
 
-The [Windows x64 desktop preview](https://github.com/vidit5791/Anyway-/releases/tag/windows-preview-0.1.0) is available as an unsigned NSIS installer. See the release for the checksum and verification details. The native desktop preview is separate from the browser workspace.
+The [Windows x64 desktop preview (0.1.1)](https://github.com/vidit5791/Anyway-/releases/tag/windows-preview-0.1.1) is available as an unsigned NSIS installer. See the release for the checksum and verification details. The native desktop preview is separate from the browser workspace.
