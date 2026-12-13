@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { parser } from "@lezer/javascript";
+import { runCompilerNavigation } from "./compiler-navigation-job.mjs";
 
 const parsers = {
   js: parser.configure({ dialect: "jsx" }),
@@ -135,10 +136,17 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
   const { root, realRoot } = workspace ?? {};
   const limits = { ...defaults, ...options };
   if (!root) throw new Error("Open a workspace folder to search symbols.");
-  const { symbol, activePath, buffer } = request ?? {};
+  const { symbol, activePath, buffer, line, column, kind } = request ?? {};
+  const wantsRename = kind === "rename";
+  const useCompiler = Number.isSafeInteger(line) && line > 0 && Number.isSafeInteger(column) && column > 0;
+  const compilerFiles = new Map();
+  let lexicalLimited = false;
   if (typeof symbol !== "string" || symbol.length > 100 || !identifier.test(symbol))
     throw new Error("Select an identifier or put the caret on one.");
-  const result = { definitions: [], references: [], filesScanned: 0, limited: false };
+  const result = {
+    definitions: [], references: [], filesScanned: 0, limited: false,
+    mode: "name", renameLocations: [], renameReason: "",
+  };
   if (!samePath(await fs.realpath(root), realRoot)) throw new Error("The workspace path changed. Reopen the folder.");
   const start = performance.now();
   let entries = 0, totalBytes = 0;
@@ -147,7 +155,7 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
     if (!isCurrent()) throw new Error("Symbol search was superseded.");
     if (entries >= limits.entries || result.filesScanned >= limits.files ||
         totalBytes >= limits.bytes || performance.now() - start > limits.duration ||
-        (result.definitions.length >= limits.matches && result.references.length >= limits.matches)) {
+        (!useCompiler && result.definitions.length >= limits.matches && result.references.length >= limits.matches)) {
       result.limited = true;
       return true;
     }
@@ -162,10 +170,14 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
       try {
         content = (await checkedRead(root, realRoot, target, limits.perFile))?.content;
       } catch {
+        if (useCompiler) result.limited = true;
         return;
       }
     }
-    if (typeof content !== "string") return;
+    if (typeof content !== "string") {
+      if (useCompiler) result.limited = true;
+      return;
+    }
     const size = Buffer.byteLength(content);
     if (size > limits.perFile || totalBytes + size > limits.bytes) {
       result.limited = true;
@@ -173,13 +185,15 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
     }
     totalBytes += size;
     result.filesScanned++;
-    if (!content.includes(symbol)) return;
+    const relative = rel.split(path.sep).join("/");
+    if (useCompiler) compilerFiles.set(relative, { path: target, relative, content });
+    if (wantsRename || !content.includes(symbol)) return;
     const found = findSymbolLocations(content, rel, symbol, limits.matches * 2);
-    if (found.length >= limits.matches * 2) result.limited = true;
+    if (found.length >= limits.matches * 2) lexicalLimited = true;
     for (const match of found) {
       const bucket = match.kind === "definition" ? result.definitions : result.references;
       if (bucket.length >= limits.matches) {
-        result.limited = true;
+        lexicalLimited = true;
         continue;
       }
       bucket.push({ path: target, relative: rel.split(path.sep).join("/"), ...match });
@@ -187,8 +201,7 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
   }
 
   let overlay;
-  if (typeof activePath === "string" && path.isAbsolute(activePath) && typeof buffer === "string" &&
-      buffer.length <= limits.perFile) {
+  if (typeof activePath === "string" && path.isAbsolute(activePath)) {
     try {
       const rel = relativeInside(root, activePath);
       const expected = path.join(realRoot, rel);
@@ -196,7 +209,10 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
           (await fs.lstat(activePath)).isFile()) overlay = activePath;
     } catch { /* A departed editor buffer must not redirect the scan. */ }
   }
-  if (overlay && !stopped()) await scan(overlay, buffer);
+  if (overlay && !stopped()) {
+    if (typeof buffer === "string" && buffer.length > limits.perFile) result.limited = true;
+    else await scan(overlay, buffer);
+  }
   while (work.length && !stopped()) {
     const { dir, depth } = work.shift();
     let handle;
@@ -219,5 +235,26 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
     }
   }
   if (!isCurrent()) throw new Error("Symbol search was superseded.");
+  if (useCompiler && overlay && compilerFiles.size) {
+    const active = relativeInside(root, overlay).split(path.sep).join("/");
+    const compiler = await runCompilerNavigation({
+      files: [...compilerFiles.values()].map(({ relative, content }) => ({ relative, content })),
+      active, symbol, line, column, rename: wantsRename, cap: limits.matches,
+    }, isCurrent);
+    if (!isCurrent()) throw new Error("Symbol search was superseded.");
+    if (compiler) {
+      const withPaths = (locations) => locations.flatMap((location) => {
+        const file = compilerFiles.get(location.relative);
+        return file ? [{ ...location, path: file.path }] : [];
+      });
+      return {
+        ...result, mode: "compiler", limited: result.limited || compiler.limited,
+        definitions: withPaths(compiler.definitions), references: withPaths(compiler.references),
+        renameLocations: withPaths(compiler.renameLocations), renameReason: compiler.renameReason,
+      };
+    }
+  }
+  if (wantsRename) result.renameReason = "No local TypeScript binding found. Rename preview never uses name-only matches.";
+  result.limited ||= lexicalLimited;
   return result;
 }

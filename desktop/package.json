@@ -21,6 +21,7 @@
     "@ai-sdk/gateway": "^4.0.163",
     "@lezer/javascript": "1.5.7",
     "ai": "^7.1.1",
+    "typescript": "^5.8.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -44,7 +45,6 @@
     "lucide-react": "^1.88.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "typescript": "^5.8.3",
     "vite": "^8.1.5"
   },
   "build": {
@@ -52,6 +52,7 @@
     "productName": "Anyway",
     "artifactName": "Anyway-${version}-${arch}.${ext}",
     "compression": "normal",
+    "asarUnpack": ["electron/services/compiler-navigation*.mjs", "**/node_modules/typescript/**/*"],
     "directories": {
       "output": "release",
       "buildResources": "build"
