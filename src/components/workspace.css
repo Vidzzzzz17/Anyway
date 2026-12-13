@@ -1088,3 +1088,9 @@
 @media (max-width: 620px) {
   .ws-github-button span { display: none; }
 }
+
+.ws-account-providers {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
