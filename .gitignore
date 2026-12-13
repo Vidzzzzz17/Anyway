@@ -37,3 +37,8 @@ desktop/dist
 *.njsproj
 *.sln
 *.sw?
+
+# Local runtime secrets.
+.env
+.env.*
+!.env.example
