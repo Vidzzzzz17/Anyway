@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
-import { ArrowUpRight, Search, Sparkles, X } from "lucide-react";
-import type { NavigationKind } from "../bridge";
-import { identifierAt, supportsSymbols } from "../symbol-target";
+import { ArrowUpRight, Pencil, Search, Sparkles, X } from "lucide-react";
+import type { NavigationKind, SymbolPosition } from "../bridge";
+import { identifierRangeAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
 import { TabCompletionQueue, type TabContext } from "../tab-completion";
 
@@ -16,7 +16,7 @@ type Props = {
   jump?: { line: number; column: number; symbol: string; id: number };
   focusRequest?: number;
   onStaleNavigation?: () => void;
-  onNavigation?: (kind: NavigationKind, symbol: string | null) => void;
+  onNavigation?: (kind: NavigationKind, target: SymbolPosition | null) => void;
   onChange?: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
   onInlineEdit?: (request: string, selection: FocusedEdit) => void;
@@ -61,9 +61,11 @@ const suggestionField = StateField.define<Suggestion>({
 function currentIdentifier(view: EditorView) {
   const range = view.state.selection.main;
   if (range.to - range.from > 120) return null;
-  const line = view.state.doc.lineAt(range.head);
-  return identifierAt(line.text, range.head - line.from,
+  const line = view.state.doc.lineAt(range.from);
+  if (range.to > line.to) return null;
+  const match = identifierRangeAt(line.text, range.from - line.from,
     range.empty ? undefined : view.state.sliceDoc(range.from, range.to));
+  return match ? { symbol: match.symbol, line: line.number, column: match.column + 1 } : null;
 }
 
 export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete }: Props) {
@@ -159,6 +161,7 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
           keymap.of([
             { key: "F12", run: (view) => lookup(view, "definition") },
             { key: "Shift-F12", run: (view) => lookup(view, "reference") },
+            { key: "F2", run: (view) => lookup(view, "rename") },
             {
               key: "Mod-k",
               run: (view) => {
@@ -261,13 +264,17 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     <div className="editor-host" ref={host}>
       {canNavigate ? (
         <div className="symbol-toolbar" aria-label="Code navigation">
-          <button type="button" className="icon-button" title="Go to possible definition (F12)"
-            aria-label="Go to possible definition" onClick={() => viewRef.current && lookup(viewRef.current, "definition")}>
+          <button type="button" className="icon-button" title="Go to definition (F12)"
+            aria-label="Go to definition" onClick={() => viewRef.current && lookup(viewRef.current, "definition")}>
             <ArrowUpRight size={14} aria-hidden="true" />
           </button>
           <button type="button" className="icon-button" title="Search references (Shift+F12)"
             aria-label="Search references" onClick={() => viewRef.current && lookup(viewRef.current, "reference")}>
             <Search size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button" title="Preview rename (F2)"
+            aria-label="Preview rename" onClick={() => viewRef.current && lookup(viewRef.current, "rename")}>
+            <Pencil size={14} aria-hidden="true" />
           </button>
         </div>
       ) : null}

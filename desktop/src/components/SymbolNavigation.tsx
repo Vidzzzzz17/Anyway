@@ -1,17 +1,52 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import type { NavigationKind, SymbolLocation, SymbolLookup } from "../bridge";
+import { isIdentifier } from "../symbol-target";
 
 export type SymbolPanel =
   | { kind: NavigationKind; symbol: string; state: "loading" }
   | { kind: NavigationKind; symbol: string; state: "error"; message: string }
   | { kind: NavigationKind; symbol: string; state: "ready"; results: SymbolLookup };
 
+function RenamePreview({ symbol, results, onChoose }: {
+  symbol: string; results: SymbolLookup; onChoose: (location: SymbolLocation) => void;
+}) {
+  const [value, setValue] = useState("");
+  const locations = results.renameLocations;
+  const newName = value.trim();
+  const canPreview = isIdentifier(newName) && newName !== symbol;
+  if (!locations.length) return <p role="status">{results.renameReason}</p>;
+  return (
+    <>
+      <label className="symbol-rename-field">
+        New identifier to preview
+        <input type="text" placeholder={symbol} maxLength={100} spellCheck={false}
+          value={value} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      {newName && !canPreview ? <p role="status">Enter a different identifier.</p> : null}
+      <p className="symbol-navigation-note">{locations.length} locations in {new Set(locations.map((location) => location.relative)).size} files. Conflicts aren’t checked.</p>
+      <ul className="symbol-navigation-results" aria-label="Rename preview locations">
+        {locations.map((location) => (
+          <li key={location.path + ":" + location.line + ":" + location.column}>
+            <button type="button" onClick={() => onChoose(location)}>
+              <span className="symbol-navigation-result-file">
+                <span>{location.relative}:{location.line}:{location.column}</span>
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </span>
+              <code>{location.text}</code>
+              {canPreview ? <code className="symbol-rename-change">
+                {location.spelling} → {(location.prefix ?? "") + newName + (location.suffix ?? "")}
+              </code> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function SymbolNavigation({
-  panel,
-  onClose,
-  onChoose,
-  onSwitch,
+  panel, onClose, onChoose, onSwitch,
 }: {
   panel: SymbolPanel;
   onClose: () => void;
@@ -19,10 +54,15 @@ export function SymbolNavigation({
   onSwitch: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, [panel.symbol]);
+  useEffect(() => { heading.current?.focus(); }, [panel.kind, panel.symbol]);
   const definitions = panel.kind === "definition";
+  const rename = panel.kind === "rename";
   const results = panel.state === "ready" ? panel.results : null;
-  const matches = results ? (definitions ? results.definitions : results.references) : [];
+  const compiler = results?.mode === "compiler";
+  const matches = !rename && results ? (definitions ? results.definitions : results.references) : [];
+  const title = rename ? "Rename preview" : definitions
+    ? compiler ? "Definitions" : "Possible definitions"
+    : compiler ? "References" : "Search references";
 
   return (
     <section className="symbol-navigation" aria-labelledby="symbol-navigation-title" onKeyDown={(event) => {
@@ -30,9 +70,7 @@ export function SymbolNavigation({
     }}>
       <header className="symbol-navigation-header">
         <Search size={15} aria-hidden="true" />
-        <h2 id="symbol-navigation-title" tabIndex={-1} ref={heading}>
-          {definitions ? "Possible definitions" : "Search references"}
-        </h2>
+        <h2 id="symbol-navigation-title" tabIndex={-1} ref={heading}>{title}</h2>
         <button type="button" className="icon-button" aria-label="Close code navigation" onClick={onClose}>
           <X size={15} />
         </button>
@@ -41,14 +79,19 @@ export function SymbolNavigation({
         <strong>{panel.symbol}</strong>
         {results ? <span>{results.filesScanned} files scanned{results.limited ? " · Partial results" : ""}</span> : null}
       </p>
-      <p className="symbol-navigation-note">Matches by name in JavaScript and TypeScript, not by resolved symbol.</p>
-      {panel.state === "loading" ? <p role="status">Searching the open project…</p> : null}
+      {rename ? <p className="symbol-navigation-note">Preview only. No files are edited.</p> : results ? (
+        <p className="symbol-navigation-note">{compiler
+          ? "TypeScript binding in local workspace files. Packages and configured aliases aren’t loaded."
+          : "No local binding found. These are name matches, not resolved references."}</p>
+      ) : null}
+      {panel.state === "loading" ? <p role="status">Reading the open project…</p> : null}
       {panel.state === "error" ? <p role="status">{panel.message}</p> : null}
-      {results && !matches.length ? (
-        <p role="status">{definitions ? "No possible definitions found." : "No reference matches found."}</p>
+      {rename && results ? <RenamePreview key={panel.symbol} symbol={panel.symbol} results={results} onChoose={onChoose} /> : null}
+      {results && !rename && !matches.length ? (
+        <p role="status">{definitions ? "No definitions found." : "No references found."}</p>
       ) : null}
       {matches.length ? (
-        <ul className="symbol-navigation-results" aria-label={definitions ? "Possible definitions" : "Reference matches"}>
+        <ul className="symbol-navigation-results" aria-label={title}>
           {matches.map((match) => (
             <li key={match.path + ":" + match.line + ":" + match.column}>
               <button type="button" onClick={() => onChoose(match)}>
@@ -62,9 +105,10 @@ export function SymbolNavigation({
           ))}
         </ul>
       ) : null}
-      {results ? (
+      {results && !rename ? (
         <button className="ghost-button" type="button" onClick={onSwitch}>
-          {definitions ? "Show reference matches" : "Show possible definitions"}
+          {definitions ? compiler ? "Show references" : "Show reference matches"
+            : compiler ? "Show definitions" : "Show possible definitions"}
         </button>
       ) : null}
     </section>

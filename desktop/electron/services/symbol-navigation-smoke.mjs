@@ -20,7 +20,7 @@ export async function smokeSymbols(contents) {
   );
   await until(
     "document.querySelector('.cm-activeLine')?.textContent.includes('export function fromApi')",
-    "F12 did not open the possible definition at its line.",
+    "F12 did not open the compiler-resolved definition at its line.",
   );
   await contents.executeJavaScript("document.querySelector('button[aria-label=\"Search references\"]').click()");
   await until(
@@ -31,5 +31,14 @@ export async function smokeSymbols(contents) {
     "document.querySelector('.cm-activeLine')?.textContent.trim() === 'fromApi();' && !document.querySelector('.symbol-navigation')",
     "Choosing the reference did not reopen and focus its line.",
   );
-  console.log("Symbol navigation smoke: F12 jumped to definition; reference panel returned to usage.ts:1:1.");
+  await contents.executeJavaScript("document.querySelector('button[aria-label=\"Preview rename\"]').click()");
+  await until(
+    "(() => { const input = document.querySelector('.symbol-rename-field input'); if (!input) return false; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'renamedApi'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
+    "The F2 rename preview did not list compiler-resolved locations.",
+  );
+  await until(
+    "(() => { const pane = document.querySelector('.symbol-navigation'); return !!pane?.textContent.includes('fromApi → renamedApi') && !pane.textContent.includes('collision.ts'); })()",
+    "Rename preview did not isolate the resolved symbol.",
+  );
+  console.log("Compiler navigation smoke: F12 jumped to the right same-named definition, references reopened the usage, and rename preview excluded the unrelated symbol.");
 }
