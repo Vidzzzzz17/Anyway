@@ -16,7 +16,7 @@ const compilerOptions = Object.freeze({
 
 // The host ONLY sees validated source text. It never calls ts.sys,
 // reads tsconfig/package.json, loads a plugin, emits or evaluates code.
-export function analyzeCompilerSymbols({ files, active, symbol, line, column, rename, cap }) {
+export function analyzeCompilerSymbols({ files, active, symbol, line, column, rename, newName, cap }) {
   const absolute = (relative) => path.posix.join(projectRoot, relative);
   const paths = new Map(files
     .map(({ relative, content }) => [absolute(relative), content])
@@ -115,13 +115,65 @@ export function analyzeCompilerSymbols({ files, active, symbol, line, column, re
     }
 
     if (rename) {
+      if (newName !== undefined) {
+        // Fail closed before edits: this host is intentionally not a full TS project host.
+        const scanner = ts.createScanner(ts.ScriptTarget.ESNext, true, ts.LanguageVariant.Standard, newName);
+        if (scanner.scan() !== ts.SyntaxKind.Identifier || scanner.getTokenText() !== newName ||
+            scanner.scan() !== ts.SyntaxKind.EndOfFileToken) {
+          result.renameReason = "Choose a valid, non-keyword identifier.";
+          return result;
+        }
+        if (!localDefinitions.every((entry) => ["var", "let", "const", "function", "class", "interface",
+            "type", "alias", "parameter", "enum"].includes(entry.kind))) {
+          result.renameReason = "Only lexical JavaScript and TypeScript identifiers can be safely renamed.";
+          return result;
+        }
+        for (const [name, text] of paths) {
+          const pre = ts.preProcessFile(text, true, true);
+          const file = program.getSourceFile(name);
+          if (!file || file.parseDiagnostics.length || pre.referencedFiles.length ||
+              pre.typeReferenceDirectives.length || pre.libReferenceDirectives.length || pre.importedFiles.some((entry) =>
+                !/^\.{1,2}\//.test(entry.fileName) ||
+                !ts.resolveModuleName(entry.fileName, name, compilerOptions, memory).resolvedModule)) {
+            result.renameReason = "Rename requires a fully readable project with only resolvable relative imports.";
+            return result;
+          }
+          let collision = false;
+          let dynamic = false;
+          function check(node) {
+            if ((ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && node.text === newName) collision = true;
+            if ((ts.isJsxOpeningElement(node) || ts.isJsxClosingElement(node) || ts.isJsxSelfClosingElement(node)) &&
+                ts.isIdentifier(node.tagName) && node.tagName.text === symbol &&
+                (/^[a-z]/.test(symbol) !== /^[a-z]/.test(newName))) dynamic = true;
+            // Reflection or dynamic module discovery hides uses from a static workspace scan.
+            if (ts.isWithStatement(node) || (ts.isCallExpression(node) &&
+                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+                 (ts.isIdentifier(node.expression) && ["require", "eval", "Function"].includes(node.expression.text)))) ||
+                (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Function") ||
+                (ts.isStringLiteralLike(node) && node.text === symbol)) dynamic = true;
+            if (!(collision && dynamic)) ts.forEachChild(node, check);
+          }
+          check(file);
+          if (collision || dynamic) {
+            result.renameReason = collision ? "The new identifier already appears in this workspace; choose another name."
+              : "This workspace contains dynamic code or string references that cannot be checked safely.";
+            return result;
+          }
+        }
+      }
       const info = service.getRenameInfo(fileName, position, { allowRenameOfImportPath: false });
       if (!info.canRename || info.fileToRename) {
         result.renameReason = "TypeScript could not rename this identifier in the project.";
       } else {
         const seen = new Set();
         const sites = service.findRenameLocations(fileName, position, false, false, true) ?? [];
-        for (const entry of sites) add(result.renameLocations, "rename", entry, seen);
+        for (const entry of sites) {
+          const size = result.renameLocations.length;
+          add(result.renameLocations, "rename", entry, seen);
+          // For an applied rename, unknown/partial locations may not be silently dropped.
+          if (newName !== undefined && (result.renameLocations.length !== size + 1 || entry.textSpan.length < 1))
+            result.limited = true;
+        }
         if (!result.renameLocations.length) result.renameReason = "No supported rename locations were found.";
       }
       return result;

@@ -8,8 +8,9 @@ export type SymbolPanel =
   | { kind: NavigationKind; symbol: string; state: "error"; message: string }
   | { kind: NavigationKind; symbol: string; state: "ready"; results: SymbolLookup };
 
-function RenamePreview({ symbol, results, onChoose }: {
+function RenamePreview({ symbol, results, onChoose, onReview }: {
   symbol: string; results: SymbolLookup; onChoose: (location: SymbolLocation) => void;
+  onReview: (name: string) => void;
 }) {
   const [value, setValue] = useState("");
   const locations = results.renameLocations;
@@ -24,7 +25,10 @@ function RenamePreview({ symbol, results, onChoose }: {
           value={value} onChange={(event) => setValue(event.target.value)} />
       </label>
       {newName && !canPreview ? <p role="status">Enter a different identifier.</p> : null}
-      <p className="symbol-navigation-note">{locations.length} locations in {new Set(locations.map((location) => location.relative)).size} files. Conflicts aren’t checked.</p>
+      <p className="symbol-navigation-note">{locations.length} locations in {new Set(locations.map((location) => location.relative)).size} files in this preview.</p>
+      <button type="button" className="ghost-button" disabled={!canPreview || results.limited || !results.renameAnchor}
+        onClick={() => onReview(newName)}>Review rename</button>
+      {results.limited ? <p role="status">Partial coverage. No rename can be applied.</p> : null}
       <ul className="symbol-navigation-results" aria-label="Rename preview locations">
         {locations.map((location) => (
           <li key={location.path + ":" + location.line + ":" + location.column}>
@@ -46,12 +50,13 @@ function RenamePreview({ symbol, results, onChoose }: {
 }
 
 export function SymbolNavigation({
-  panel, onClose, onChoose, onSwitch,
+  panel, onClose, onChoose, onSwitch, onRenameReview,
 }: {
   panel: SymbolPanel;
   onClose: () => void;
   onChoose: (location: SymbolLocation) => void;
   onSwitch: () => void;
+  onRenameReview: (name: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, [panel.kind, panel.symbol]);
@@ -79,14 +84,14 @@ export function SymbolNavigation({
         <strong>{panel.symbol}</strong>
         {results ? <span>{results.filesScanned} files scanned{results.limited ? " · Partial results" : ""}</span> : null}
       </p>
-      {rename ? <p className="symbol-navigation-note">Preview only. No files are edited.</p> : results ? (
+      {rename ? <p className="symbol-navigation-note">Workspace only. Files change only after diff review and Accept.</p> : results ? (
         <p className="symbol-navigation-note">{compiler
           ? "TypeScript binding in local workspace files. Packages and configured aliases aren’t loaded."
           : "No local binding found. These are name matches, not resolved references."}</p>
       ) : null}
       {panel.state === "loading" ? <p role="status">Reading the open project…</p> : null}
       {panel.state === "error" ? <p role="status">{panel.message}</p> : null}
-      {rename && results ? <RenamePreview key={panel.symbol} symbol={panel.symbol} results={results} onChoose={onChoose} /> : null}
+      {rename && results ? <RenamePreview key={panel.symbol} symbol={panel.symbol} results={results} onChoose={onChoose} onReview={onRenameReview} /> : null}
       {results && !rename && !matches.length ? (
         <p role="status">{definitions ? "No definitions found." : "No references found."}</p>
       ) : null}

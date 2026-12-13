@@ -20,12 +20,17 @@ writeFileSync(file('module-consumer.ts'), '');
 mkdirSync(file('modules'));
 writeFileSync(file('modules/local-helper.ts'), 'export const moduleProbe = true;\n');
 writeFileSync(file('tab.ts'), '');
+const identifierFixture = 'const invoiceSubtotal = 34;\n';
+writeFileSync(file('ordinary-identifier.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
+const compiler = join(process.cwd(), 'desktop', 'node_modules', 'typescript', 'lib', 'tsc.js');
+const typecheckScript = 'node "' + compiler + '" --pretty false --noEmit type-fixture.ts';
+writeFileSync(file('type-fixture.ts'), 'export const amount: number = "bad";');
 writeFileSync(file('package.json'), JSON.stringify({
   name: 'anyway-approval-fixture',
   private: true,
-  scripts: { test: 'node --experimental-strip-types --test project-check.test.mjs', pretest: 'node pretest-fixture.mjs' },
+  scripts: { test: 'node --experimental-strip-types --test project-check.test.mjs', pretest: 'node pretest-fixture.mjs', typecheck: typecheckScript, pretypecheck: 'node pretest-fixture.mjs' },
 }));
 writeFileSync(file('project-check.test.mjs'), [
   'import test from "node:test";',
@@ -40,6 +45,7 @@ writeFileSync(file('project-check.test.mjs'), [
 writeFileSync(file('pretest-fixture.mjs'), "import fs from 'node:fs'; fs.writeFileSync('unapproved-hook.txt', 'unexpected');\n");
 const originalTest = readFileSync(file('project-check.test.mjs'),'utf8');
 execFileSync('git', ['init','-q'], {cwd:project});
+writeFileSync(file('syntax.ts'), '// First line\nexport const start: number = 2;');
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
 
@@ -58,6 +64,7 @@ const mock = createServer(async (req,res) => {
     if(system.includes('code completion engine')) {
       seen.push('completion');
       const before = input.before.trim();
+      if (input.file === 'ordinary-identifier.ts') seen.push('identifier-source-reached-provider');
       if (input.file === 'module-consumer.ts') seen.push('project-source-reached-provider');
 
       if (before.endsWith('const old =') || before.endsWith('const esc =')) {
@@ -127,11 +134,30 @@ try {
   const fresh=async (f, expected)=>until(()=>readFileSync(file(f),'utf8')===expected,'unexpected saved content for '+f);
   const phase=async(name,f)=>{try{await f();report(name);}catch(e){console.error('FAIL '+name+': '+e.message);return false;}return true;};
   const open=async (name)=>{await click('.tree-row',name);await until(()=>val('document.querySelector(".tab.is-active")?.textContent.includes('+JSON.stringify(name)+') && !!document.querySelector(".cm-content")'),'CodeMirror did not open '+name);};
-  const editor=()=>val('document.querySelector(".cm-content").focus()');
+  const editor=async()=>{
+    await val('document.querySelector(".cm-content").focus()');
+    await until(()=>val('document.activeElement === document.querySelector(".cm-content") && !!document.querySelector(".cm-focused")'), 'editor focus did not settle');
+  };
   const has=sel=>val('!!document.querySelector('+JSON.stringify(sel)+')');
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  {
+    await open('syntax.ts'); await editor();
+    await key('a','KeyA',65,2);
+    await cmd('Input.insertText',{text:'// First line\nexport const broken: number = ;'});
+    await until(()=>has('.cm-lint-marker-error'),'live syntax gutter did not identify the error');
+    await click('[aria-label="Show syntax problems"]');
+    await until(()=>val('document.querySelector(".cm-panel-lint")?.textContent.includes("Expression expected")'),'diagnostic message missing');
+    await editor(); await key('F8','F8',119);
+    await until(()=>val('document.querySelector(".cm-activeLine")?.textContent.includes("export const broken")'),'F8 did not reach the syntax problem');
+    await key('a','KeyA',65,2);
+    const restored = '// First line\nexport const start: number = 2;';
+    await cmd('Input.insertText',{text:restored});
+    await until(()=>val('document.querySelector(".cm-panel-lint")?.textContent.includes("No diagnostics") && !document.querySelector(".cm-lint-marker-error")'),'stale syntax marker after correction');
+    assert.equal(readFileSync(file('syntax.ts'),'utf8'),restored);
+    console.log('PASS unsaved TypeScript syntax problems appear, navigate, and clear after correction');
+  }
   const approvalDetails=async()=>{
     await until(()=>val('document.querySelector(".project-test-dialog[open]")?.textContent.includes("node --experimental-strip-types --test project-check.test.mjs")'),'exact test script was not displayed');
     assert(await val('document.querySelector(".project-test-dialog[open]")?.textContent.includes('+JSON.stringify(project)+')'),'working directory was not displayed');
@@ -158,9 +184,21 @@ try {
     await until(()=>val('!document.querySelector(".project-test-dialog") && document.querySelector(".cm-activeLine")?.textContent.includes("the reviewed export has the expected value")'),'stack frame did not focus the exact failing line');
     console.log('PASS real npm failure stack frame opened its exact source line');
   })) throw Error('Installed test-source scenario failed');
+  {
+    await click('.menu-trigger','Run'); await click('.menu-item','Review project typecheck');
+    await until(()=>val('document.querySelector(".project-test-dialog[open]")?.textContent.includes("npm --ignore-scripts run typecheck")'),'typecheck approval was not shown');
+    assert(await val('document.querySelector(".project-test-dialog pre")?.textContent.includes("--pretty false --noEmit type-fixture.ts")'));
+    await click('.project-test-dialog button','Run npm typecheck');
+    await until(()=>val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("TS2322")'),'real compiler error was not reported',25000);
+    await click('.project-test-frame','type-fixture.ts:');
+    await until(()=>val('!document.querySelector(".project-test-dialog") && document.querySelector(".cm-activeLine")?.textContent.includes("export const amount")'),'compiler link did not focus the source');
+    assert.equal(existsSync(file('unapproved-hook.txt')),false);
+    console.log('PASS separately approved real project typecheck linked its compiler error to source');
+  }
   await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
     await open('tab.ts');await editor();
     await cmd('Input.insertText',{text:'const probe ='});
+    await until(()=>val('document.querySelector(".cm-activeLine")?.textContent.startsWith("const probe =")'),'model fixture typing did not reach editor');
     await until(()=>has('.cm-ghost'),'ghost text absent');
     await key('Tab','Tab',9);
     await key('s','KeyS',83,2);
@@ -321,6 +359,32 @@ try {
     await delay(600);
     assert.equal(seen.includes('project-source-reached-provider'),false);
   });
+  await phase('Local identifier Tab completes normal code without the model', async () => {
+    await open('ordinary-identifier.ts');
+    await editor();
+    await val(`window.identifierTabLatency = new Promise(resolve => {
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        const ghost = document.querySelector('.cm-ghost[data-source="symbol"]');
+        if (ghost) { observer.disconnect(); resolve({ text: ghost.textContent, ms: performance.now() - start }); }
+      });
+      observer.observe(document.querySelector('.cm-content'), { childList: true, subtree: true });
+      setTimeout(() => { observer.disconnect(); resolve(null); }, 1500);
+    }); true`);
+    await cmd('Input.insertText',{text:identifierFixture+'const total = invoiceSub'});
+    await until(()=>val('[...document.querySelectorAll(".cm-line")].some(el=>el.textContent === "const invoiceSubtotal = 34;") && document.querySelector(".cm-activeLine")?.textContent.startsWith("const total = invoiceSub")'), 'identifier fixture typing did not reach editor');
+    const observed = await val('window.identifierTabLatency');
+    assert.equal(observed?.text, 'total');
+    console.log('Identifier ghost visible after '+Math.round(observed.ms)+'ms including DevTools typing; no model wait');
+    await delay(600);
+    assert.equal(seen.includes('identifier-source-reached-provider'), false);
+    assert.equal(readFileSync(file('ordinary-identifier.ts'), 'utf8'), '');
+    await key('Tab','Tab',9);
+    await key('s','KeyS',83,2);
+    await fresh('ordinary-identifier.ts', identifierFixture+'const total = invoiceSubtotal');
+    await delay(600);
+    assert.equal(seen.includes('identifier-source-reached-provider'), false);
+  });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==14)process.exitCode=1;
+  if(checks.length!==15)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}

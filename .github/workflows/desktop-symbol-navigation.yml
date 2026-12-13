@@ -23,9 +23,12 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: node --test tests/symbol-navigation.test.mjs tests/compiler-navigation.test.mjs
-      - run: npm run package:dir -- --publish never
-      - name: Verify navigation in packaged Electron
+      - run: node --test tests/symbol-navigation.test.mjs tests/compiler-navigation.test.mjs tests/rename-review.test.mjs
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify navigation and rename in a clean Windows install
         shell: pwsh
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'anyway-symbol-fixture'
@@ -37,12 +40,18 @@ jobs:
           $before = @(Get-ChildItem -LiteralPath $fixture -File | Sort-Object Name | Get-FileHash | ForEach-Object Hash)
           $env:ANYWAY_SMOKE = '1'
           $env:ANYWAY_SMOKE_NAVIGATION = '1'
+          $env:ANYWAY_SMOKE_RENAME_APPLY = '1'
           $env:ANYWAY_SMOKE_FOLDER = $fixture
           $env:ANYWAY_USER_DATA = $data
-          $exe = Join-Path (Get-Location) 'release\win-unpacked\Anyway.exe'
+          $installer = Get-ChildItem -LiteralPath 'release' -Filter 'Anyway-Setup-*-x64.exe'
+          if (@($installer).Count -ne 1) { throw 'Expected exactly one candidate installer' }
+          $dest = Join-Path $env:RUNNER_TEMP 'AnywaySymbolInstall'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          $exe = Join-Path $dest 'Anyway.exe'
           $app = Start-Process -FilePath $exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $data 'stdout.log') -RedirectStandardError (Join-Path $data 'stderr.log')
           Get-Content -LiteralPath (Join-Path $data 'stdout.log')
           Get-Content -LiteralPath (Join-Path $data 'stderr.log')
           if ($app.ExitCode -ne 0) { exit $app.ExitCode }
           $after = @(Get-ChildItem -LiteralPath $fixture -File | Sort-Object Name | Get-FileHash | ForEach-Object Hash)
-          if (Compare-Object $before $after) { throw 'Rename preview modified workspace files.' }
+          if (Compare-Object $before $after) { throw 'Workspace did not match original hashes after Undo.' }
