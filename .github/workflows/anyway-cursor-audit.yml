@@ -1,0 +1,36 @@
+name: Audit the installed Anyway editor
+
+on:
+  push:
+    branches: [test/anyway-cursor-audit]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: anyway-windows-verified
+          run-id: 49136581192
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: windows
+      - name: Install and exercise actual published bytes
+        shell: pwsh
+        run: |
+          $exe = Get-Item -LiteralPath 'windows/Anyway-Setup-0.1.0-x64.exe'
+          if ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne '086ed5db73149d3d8460ef6cd69dab361210dc6f936353091a9c92bb518aeafd') { throw 'Wrong installer build' }
+          $dest = Join-Path $env:RUNNER_TEMP 'AnywayAuditInstall'
+          $install = Start-Process -FilePath $exe.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          node .github/anyway-cursor-audit.mjs (Join-Path $dest 'Anyway.exe')
+

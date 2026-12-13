@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const base = mkdtempSync(join(process.env.RUNNER_TEMP, 'anyway-audit-'));
+const project = join(base, 'fixture');
+const profile = join(base, 'profile');
+mkdirSync(project); mkdirSync(profile);
+const file = (n) => join(project, n);
+const original = 'export const CANDIDATE = "before";' + '\n';
+const second = 'export const LABEL_TEST = "before";' + '\n';
+const revised = 'export const CANDIDATE = "after";' + '\n';
+const revised2 = 'export const LABEL_TEST = "after";' + '\n';
+writeFileSync(file('sample.ts'), original);
+writeFileSync(file('second.ts'), second);
+writeFileSync(file('tab.ts'), '');
+execFileSync('git', ['init','-q'], {cwd:project});
+execFileSync('git', ['add','.'], {cwd:project});
+execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
+
+const checks = [];
+const seen = [];
+const mock = createServer(async (req,res) => {
+  try {
+    res.setHeader('Content-Type','application/json');
+    if (req.url === '/api/tags') return res.end(JSON.stringify({models:[{name:'smoke-local:latest'}]}));
+    if (req.url !== '/api/chat') { res.statusCode=404; return res.end('{}'); }
+    let raw=''; for await (const chunk of req) raw+=chunk;
+    const {messages}=JSON.parse(raw);
+    const system=messages[0].content;
+    const input=JSON.parse(messages.at(-1).content);
+    let answer;
+    if(system.includes('code completion engine')) {
+      seen.push('completion'); answer=input.before.trim().endsWith('const probe =') ? ' 42;' : '';
+    } else if (input.request?.includes('Apply this change to the selected code')) {
+      seen.push('inline-selection');
+      assert.match(input.request,/Selected code:\nexport const CANDIDATE/);
+      answer={action:'final',summary:'Inline fixture update',plan:['Replace the value'],files:[{fileName:'sample.ts',content:revised}]};
+    } else {
+      const history=(input.observations??[]).join('\n');
+      if(!input.observations?.length) {
+        seen.push('search'); answer={action:'search',query:'CANDIDATE'};
+      } else if(!history.includes('FILE sample.ts')) {
+        assert.match(history,/MATCHES for CANDIDATE[\s\S]*sample\.ts/);
+        seen.push('read-sample'); answer={action:'read',path:'sample.ts'};
+      } else if(!history.includes('FILE second.ts')) {
+        assert.match(history,/export const CANDIDATE/);
+        seen.push('read-second'); answer={action:'read',path:'second.ts'};
+      } else {
+        assert.match(history,/export const LABEL_TEST/);
+        seen.push('two-file-proposal');
+        answer={action:'final',summary:'Update both fixtures',plan:['Edit two imports'],files:[{fileName:'sample.ts',content:revised},{fileName:'second.ts',content:revised2}]};
+      }
+    }
+    res.end(JSON.stringify({message:{role:'assistant',content:typeof answer==='string'?answer:JSON.stringify(answer)}}));
+  } catch(e) { console.error('MOCK FAILED',e.message); res.statusCode=500; res.end(JSON.stringify({error:e.message}));}
+});
+await new Promise(resolve=>mock.listen(0,'127.0.0.1',resolve));
+writeFileSync(join(profile,'settings.json'), JSON.stringify({provider:'ollama',model:'smoke-local:latest',ollamaUrl:'http://127.0.0.1:'+mock.address().port,autoOpenFolder:true,lastFolder:project}));
+const child=spawn(process.argv[2],['--remote-debugging-port=9234','--remote-debugging-address=127.0.0.1'],{windowsHide:true,env:{...process.env,ANYWAY_USER_DATA:profile},stdio:'inherit'});
+let socket;
+const until=async (f,label,ms=14000)=>{
+  let last;
+  for(let i=Date.now();Date.now()-i<ms;){try{const x=await f();if(x)return x;}catch(e){last=e.message;}await delay(170);}
+  throw Error(label+(last?': '+last:''));
+};
+const report=(name)=>{ checks.push(name); console.log('PASS '+name); };
+try {
+  const page=await until(async()=> (await (await fetch('http://127.0.0.1:9234/json/list')).json()).find(x=>x.type==='page'&&x.url.startsWith('file:')),'packaged devtools did not open',30000);
+  socket=new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((res,rej)=>{socket.addEventListener('open',res,{once:true});socket.addEventListener('error',rej,{once:true});});
+  let id=0;const pending=new Map();
+  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);const cb=pending.get(m.id);if(cb){pending.delete(m.id);m.error?cb[1](Error(m.error.message)):cb[0](m.result);}});
+  const cmd=(method,params={})=>new Promise((a,b)=>{const seq=++id;pending.set(seq,[a,b]); socket.send(JSON.stringify({id:seq,method,params}));});
+  const val=async (expression)=>{const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+  const click=async (sel,contains)=>assert(await val('(()=>{const e=[...document.querySelectorAll('+JSON.stringify(sel)+')].find(x=>'+(contains?'x.textContent.includes('+JSON.stringify(contains)+')':'true')+');if(!e)return false;e.click();return true})()'),sel+' not found');
+  const key=async (key,code,v,modifiers=0)=>{const args={key,code,windowsVirtualKeyCode:v,modifiers};await cmd('Input.dispatchKeyEvent',{type:'rawKeyDown',...args});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...args});};
+  const set=async(sel,value)=>assert(await val('(()=>{const e=document.querySelector('+JSON.stringify(sel)+');if(!e)return false;Object.getOwnPropertyDescriptor(e.tagName==="INPUT"?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,"value").set.call(e,'+JSON.stringify(value)+');e.dispatchEvent(new Event("input",{bubbles:true}));return true})()'));
+  const fresh=async (f, expected)=>until(()=>readFileSync(file(f),'utf8')===expected,'unexpected saved content for '+f);
+  const phase=async(name,f)=>{try{await f();report(name);}catch(e){console.error('FAIL '+name+': '+e.message);return false;}return true;};
+  const open=async (name)=>{await click('.tree-row',name);await until(()=>val('!!document.querySelector(".cm-content")'),'CodeMirror did not open');};
+  const editor=()=>val('document.querySelector(".cm-content").focus()');
+  const has=sel=>val('!!document.querySelector('+JSON.stringify(sel)+')');
+  const button=(text)=>click('.agent-card button',text);
+  await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
+  report('installed UI opened the synthetic project');
+  await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
+    await open('tab.ts');await editor();
+    await cmd('Input.insertText',{text:'const probe ='});
+    await until(()=>has('.cm-ghost'),'ghost text absent');
+    await key('Tab','Tab',9);
+    await key('s','KeyS',83,2);
+    await fresh('tab.ts','const probe = 42;');
+  });
+  await phase('Ctrl+K selected-code inline edit, review gate, Accept, and Undo',async()=>{
+    await open('sample.ts'); await editor();
+    await key('Home','Home',36);await key('End','End',35,8);
+    await key('k','KeyK',75,2);
+    await until(()=>has('.inline-edit input'),'inline editor absent');
+    await set('.inline-edit input','Replace the fixture value with after');
+    await click('.inline-edit-run');
+    await until(()=>has('.agent-card'),'inline proposal absent');
+    assert(seen.includes('inline-selection'));
+    assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
+    await button('Accept');await fresh('sample.ts',revised);
+    await until(()=>has('.undo-chip'),'undo not shown');
+    await click('.undo-chip');await fresh('sample.ts',original);
+  });
+  await phase('Agent searched and read both files; Discard preserved them; Accept changed both',async()=>{
+    const request=async()=>{
+      await key('n','KeyN',78,2);
+      await until(()=>has('.composer-input'),'chat input absent');
+      await set('.composer-input','Update both fixture constants after researching the workspace.');
+      await click('.composer-send');
+      await until(()=>has('.agent-card'),'agent proposal absent');
+      assert(seen.includes('two-file-proposal'));
+      assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
+      assert.equal(readFileSync(file('second.ts'),'utf8'),second);
+    };
+    await request();
+    await button('Discard');
+    await until(async()=>!(await has('.agent-card')),'discard did not clear review');
+    assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
+    assert.equal(readFileSync(file('second.ts'),'utf8'),second);
+    await request();
+    await button('Accept');
+    await fresh('sample.ts',revised);await fresh('second.ts',revised2);
+  });
+  await phase('Git source control detected modified files',async()=>{
+    await key('g','KeyG',71,10);
+    await until(()=>val('[...document.querySelectorAll(".git-row")].some(x=>x.textContent.includes("sample.ts"))'),'changed file missing from Git panel');
+  });
+  console.log(JSON.stringify({checks,mock:seen}));
+  if(checks.length!==5)process.exitCode=1;
+}finally{socket?.close();child.kill();mock.close();}
+
