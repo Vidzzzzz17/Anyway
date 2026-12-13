@@ -1,6 +1,7 @@
+import type { FocusedEdit } from "../bridge";
 import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
-import { Compartment, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
+import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import { Sparkles, X } from "lucide-react";
 import { highlightExtension, languageFor } from "../editor-theme";
@@ -12,7 +13,7 @@ type Props = {
   readOnly?: boolean;
   onChange?: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
-  onInlineEdit?: (request: string, selection: string) => void;
+  onInlineEdit?: (request: string, selection: FocusedEdit) => void;
   onComplete?: (context: TabContext, signal: AbortSignal) => Promise<string>;
 };
 
@@ -59,7 +60,7 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
   callbacks.current = { onChange, onCursor, onInlineEdit, onComplete };
   valueRef.current = value;
   const [prompt, setPrompt] = useState<string | null>(null);
-  const selectionRef = useRef("");
+  const selectionRef = useRef<FocusedEdit | null>(null);
   const promptInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -139,7 +140,8 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
               key: "Mod-k",
               run: (view) => {
                 const range = view.state.selection.main;
-                selectionRef.current = view.state.sliceDoc(range.from, range.to);
+                if (view.state.selection.ranges.length !== 1) return false;
+                selectionRef.current = { filePath, from: range.from, to: range.to, document: view.state.doc.toString() };
                 setPrompt("");
                 return true;
               },
@@ -166,7 +168,7 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
         suggestionField,
         ...(readOnly ? [] : [completionPlugin]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(Transaction.userEvent) === "anyway.sync")) {
             const next = update.state.doc.toString();
             valueRef.current = next;
             callbacks.current.onChange?.(next);
@@ -194,10 +196,12 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (value === current) return;
+    const next = view.state.toText(value);
+    if (next.toString() === current) return;
     view.dispatch({
-      changes: { from: 0, to: current.length, insert: value },
-      selection: { anchor: Math.min(view.state.selection.main.head, value.length) },
+      changes: { from: 0, to: current.length, insert: next },
+      selection: { anchor: Math.min(view.state.selection.main.head, next.length) },
+      annotations: Transaction.userEvent.of("anyway.sync"),
     });
   }, [value]);
 
@@ -205,7 +209,7 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
     if (prompt === null) return;
     const text = prompt.trim();
     if (!text) return;
-    callbacks.current.onInlineEdit?.(text, selectionRef.current);
+    if (selectionRef.current) callbacks.current.onInlineEdit?.(text, selectionRef.current);
     setPrompt(null);
   };
 
@@ -217,7 +221,7 @@ export function CodeEditor({ filePath, value, readOnly = false, onChange, onCurs
           <input
             ref={promptInput}
             value={prompt}
-            placeholder={selectionRef.current ? "Describe a change for the selection…" : "Describe an inline edit…"}
+            placeholder={selectionRef.current && selectionRef.current.from !== selectionRef.current.to ? "Edit selected code only…" : "Edit this file only…"}
             onChange={(event) => setPrompt(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") submitInline();

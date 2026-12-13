@@ -51,10 +51,12 @@ const mock = createServer(async (req,res) => {
         seen.push('following-context');
         answer=' 44;\nexport const following = true;';
       } else answer=before.endsWith('const probe =') ? ' 42;' : '';
-    } else if (input.request?.includes('Apply this change to the selected code')) {
+    } else if (system.includes('focused inline edit')) {
       seen.push('inline-selection');
-      assert.match(input.request,/Selected code:\nexport const CANDIDATE/);
-      answer={action:'final',summary:'Inline fixture update',plan:['Replace the value'],files:[{fileName:'sample.ts',content:revised}]};
+      assert.match(input.selected,/^export const CANDIDATE/);
+      assert.equal(input.file, 'sample.ts');
+      assert.equal(input.files, undefined);
+      answer={summary:'Inline fixture update',replacement:input.selected.replace('before','after')};
     } else if (input.request?.includes('Propose a new path')) {
       seen.push('unknown-target');
       answer={action:'final',summary:'Invalid target',plan:['Attempt a new path'],files:[{fileName:'new/sample.ts',content:revised}]};
@@ -144,7 +146,7 @@ try {
     await set('.inline-edit input','Replace the fixture value with after');
     await click('.inline-edit-run');
     await until(()=>has('.agent-card'),'inline proposal absent');
-    assert(seen.includes('inline-selection'));
+    assert.equal(seen.filter((step)=>step==='inline-selection').length,1);
     assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
     await button('Accept');await fresh('sample.ts',revised);
     await until(()=>has('.undo-chip'),'undo not shown');

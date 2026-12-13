@@ -1,3 +1,4 @@
+import type { FocusedEdit } from "./bridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createTwoFilesPatch } from "diff";
 import {
@@ -594,7 +595,7 @@ export default function App() {
     }
   }, []);
 
-  const submitAgent = useCallback(async (override?: string) => {
+  const submitAgent = useCallback(async (override?: string, focused?: FocusedEdit) => {
     const tab = tabsRef.current.find((item) => item.path === activeRef.current) ?? null;
     const model = resolveModel(catalogRef.current, settingsRef.current);
     const provider = model?.provider ?? settingsRef.current?.provider ?? "ollama";
@@ -623,6 +624,11 @@ export default function App() {
       return;
     }
 
+    if (focused && (!tab || tab.path !== focused.filePath || tab.content !== tab.saved)) {
+      setAgentError("Save the focused file before asking Anyway to edit it.");
+      return;
+    }
+
     const request = (override ?? agentRequest).trim();
     const id = ++agentRequestId.current;
     setLastRequest(request);
@@ -634,48 +640,50 @@ export default function App() {
     setAgentSummary(null);
     setAgentSteps([]);
     setDiffState(null);
-    const budget = 32_000;
     const files: { name: string; content: string }[] = [];
-    let spent = 0;
-    if (tab) {
-      const primaryContent = tab.content.slice(0, 12_000);
-      files.push({ name: tab.path, content: primaryContent });
-      spent += primaryContent.length;
-      for (const other of tabsRef.current.filter((item) => item.path !== tab.path)) {
-        if (files.length >= 6) break;
+    if (!focused) {
+      const budget = 32_000;
+      let spent = 0;
+      if (tab) {
+        const primaryContent = tab.content.slice(0, 12_000);
+        files.push({ name: tab.path, content: primaryContent });
+        spent += primaryContent.length;
+        for (const other of tabsRef.current.filter((item) => item.path !== tab.path)) {
+          if (files.length >= 6) break;
+          const room = Math.min(4_000, budget - spent);
+          if (room < 200) break;
+          const content = other.content.slice(0, room);
+          files.push({ name: other.path, content });
+          spent += content.length;
+        }
+      }
+      for (const extra of extraContext) {
+        if (files.length >= 8) break;
+        if (files.some((file) => file.name === extra)) continue;
         const room = Math.min(4_000, budget - spent);
         if (room < 200) break;
-        const content = other.content.slice(0, room);
-        files.push({ name: other.path, content });
-        spent += content.length;
+        try {
+          const file = await api.fs.read(extra);
+          files.push({ name: extra, content: file.content.slice(0, room) });
+          spent += Math.min(file.content.length, room);
+        } catch {
+          /* skip unreadable context files */
+        }
       }
-    }
-    for (const extra of extraContext) {
-      if (files.length >= 8) break;
-      if (files.some((file) => file.name === extra)) continue;
-      const room = Math.min(4_000, budget - spent);
-      if (room < 200) break;
-      try {
-        const file = await api.fs.read(extra);
-        files.push({ name: extra, content: file.content.slice(0, room) });
-        spent += Math.min(file.content.length, room);
-      } catch {
-        /* skip unreadable context files */
-      }
-    }
-    const found = new Set(files.map((file) => file.name));
-    const ranked = await api.fs.rank(request, 4).catch(() => []);
-    for (const hit of ranked) {
-      if (files.length >= 8 || budget - spent < 200) break;
-      if (found.has(hit.path)) continue;
-      const room = Math.min(3_000, budget - spent);
-      try {
-        const file = await api.fs.read(hit.path);
-        files.push({ name: hit.path, content: file.content.slice(0, room) });
-        found.add(hit.path);
-        spent += Math.min(file.content.length, room);
-      } catch {
-        /* skip unreadable index hits */
+      const found = new Set(files.map((file) => file.name));
+      const ranked = await api.fs.rank(request, 4).catch(() => []);
+      for (const hit of ranked) {
+        if (files.length >= 8 || budget - spent < 200) break;
+        if (found.has(hit.path)) continue;
+        const room = Math.min(3_000, budget - spent);
+        try {
+          const file = await api.fs.read(hit.path);
+          files.push({ name: hit.path, content: file.content.slice(0, room) });
+          found.add(hit.path);
+          spent += Math.min(file.content.length, room);
+        } catch {
+          /* skip unreadable index hits */
+        }
       }
     }
 
@@ -683,11 +691,12 @@ export default function App() {
       if (agentRequestId.current !== id) return;
       const result = await api.ai.agent({
         request,
-        mode: agentMode,
+        mode: focused ? "Agent" : agentMode,
         activeFile: tab?.path ?? "",
         files,
         provider,
         model: modelId,
+        ...(focused ? { focused } : {}),
       });
       if (agentRequestId.current !== id) return;
       if (result.files.length === 0) {
@@ -695,7 +704,7 @@ export default function App() {
         setAgentPlan(result.plan);
         setAgentSummary(result.summary);
         setAgentPhase("done");
-      } else if (agentMode === "Plan") {
+      } else if (!focused && agentMode === "Plan") {
         setAgentPlan(result.plan);
         setAgentSummary(result.summary);
         setAgentPhase("done");
@@ -1271,14 +1280,8 @@ export default function App() {
                     onChange={handleEditorChange}
                     onCursor={(line, column) => setCursor({ line, column })}
                     onInlineEdit={(request, selection) => {
-                      const tab = tabsRef.current.find((item) => item.path === activeRef.current);
-                      if (!tab) return;
-                      const trimmed = selection.trim();
-                      const prompt = trimmed
-                        ? `Apply this change to the selected code in ${baseName(tab.path)}: ${request}\n\nSelected code:\n${trimmed.slice(0, 4_000)}`
-                        : `In ${baseName(tab.path)}: ${request}`;
                       setSurface("chat");
-                      void submitAgent(prompt);
+                      void submitAgent(request, selection);
                     }}
                     onComplete={async ({ prefix, suffix }, signal) => {
                       if (!providerReady || signal.aborted) return "";
