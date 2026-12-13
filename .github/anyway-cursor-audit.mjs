@@ -75,13 +75,13 @@ try {
   let id=0;const pending=new Map();
   socket.addEventListener('message',e=>{const m=JSON.parse(e.data);const cb=pending.get(m.id);if(cb){pending.delete(m.id);m.error?cb[1](Error(m.error.message)):cb[0](m.result);}});
   const cmd=(method,params={})=>new Promise((a,b)=>{const seq=++id;pending.set(seq,[a,b]); socket.send(JSON.stringify({id:seq,method,params}));});
-  const val=async (expression)=>{const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+  const val=async (expression)=>{const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
   const click=async (sel,contains)=>assert(await val('(()=>{const e=[...document.querySelectorAll('+JSON.stringify(sel)+')].find(x=>'+(contains?'x.textContent.includes('+JSON.stringify(contains)+')':'true')+');if(!e)return false;e.click();return true})()'),sel+' not found');
   const key=async (key,code,v,modifiers=0)=>{const args={key,code,windowsVirtualKeyCode:v,modifiers};await cmd('Input.dispatchKeyEvent',{type:'rawKeyDown',...args});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...args});};
   const set=async(sel,value)=>assert(await val('(()=>{const e=document.querySelector('+JSON.stringify(sel)+');if(!e)return false;Object.getOwnPropertyDescriptor(e.tagName==="INPUT"?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,"value").set.call(e,'+JSON.stringify(value)+');e.dispatchEvent(new Event("input",{bubbles:true}));return true})()'));
   const fresh=async (f, expected)=>until(()=>readFileSync(file(f),'utf8')===expected,'unexpected saved content for '+f);
   const phase=async(name,f)=>{try{await f();report(name);}catch(e){console.error('FAIL '+name+': '+e.message);return false;}return true;};
-  const open=async (name)=>{await click('.tree-row',name);await until(()=>val('!!document.querySelector(".cm-content")'),'CodeMirror did not open');};
+  const open=async (name)=>{await click('.tree-row',name);await until(()=>val('document.querySelector(".tab.is-active")?.textContent.includes('+JSON.stringify(name)+') && !!document.querySelector(".cm-content")'),'CodeMirror did not open '+name);};
   const editor=()=>val('document.querySelector(".cm-content").focus()');
   const has=sel=>val('!!document.querySelector('+JSON.stringify(sel)+')');
   const button=(text)=>click('.agent-card button',text);
@@ -121,7 +121,13 @@ try {
       assert.equal(readFileSync(file('second.ts'),'utf8'),second);
     };
     await request();
-    await button('Discard');
+    await click('.agent-file-row button','second.ts');
+    await until(()=>has('.diff-view'),'second file diff absent');
+    const stat=await val('({lines:[...document.querySelectorAll(".diff-stats span")].map(x=>x.textContent), title:document.querySelector(".diff-title")?.textContent})');
+    assert.match(stat.title,/second\.ts/);
+    if(stat.lines.join(',')==='+0,-0') console.log('CONFIRMED GAP: unchanged-looking diff for unopened file that receives a change after Accept');
+    else console.log('Closed-file diff stats',JSON.stringify(stat));
+    await click('.diff-actions button','Discard');
     await until(async()=>!(await has('.agent-card')),'discard did not clear review');
     assert.equal(readFileSync(file('sample.ts'),'utf8'),original);
     assert.equal(readFileSync(file('second.ts'),'utf8'),second);
@@ -133,7 +139,14 @@ try {
     await key('g','KeyG',71,10);
     await until(()=>val('[...document.querySelectorAll(".git-row")].some(x=>x.textContent.includes("sample.ts"))'),'changed file missing from Git panel');
   });
+  await phase('Terminal ran a user-entered PowerShell command and captured its output',async()=>{
+    await key('j','KeyJ',74,2);
+    await until(()=>has('.terminal-input-row input'),'terminal missing');
+    await set('.terminal-input-row input',"Write-Output ('ANYWAY_' + 'TERMINAL_OK')");
+    await click('.terminal-run');
+    await until(()=>val('/^ANYWAY_TERMINAL_OK\\r?$/m.test(document.querySelector(".terminal-output")?.textContent??"")'),'no actual output line');
+  });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==5)process.exitCode=1;
+  if(checks.length!==6)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
 
