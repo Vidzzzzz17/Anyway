@@ -8,6 +8,7 @@ import { ArrowUpRight, Pencil, Search, Sparkles, X } from "lucide-react";
 import type { NavigationKind, SymbolPosition } from "../bridge";
 import { identifierRangeAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
+import { localIdentifierTail } from "../local-identifier-tab";
 import { projectImportTail } from "../project-tab";
 import { TabCompletionQueue, type TabContext } from "../tab-completion";
 
@@ -28,13 +29,13 @@ type Props = {
   onComplete?: (context: TabContext, signal: AbortSignal) => Promise<string>;
 };
 
-type Suggestion = { pos: number; text: string; source: "project" | "model" } | null;
-type EditorSnapshot = TabContext & { doc: Text; pos: number; source: "project" | "model"; project?: ProjectFiles };
+type Suggestion = { pos: number; text: string; source: "project" | "symbol" | "model" } | null;
+type EditorSnapshot = TabContext & { doc: Text; pos: number; source: "project" | "symbol" | "model"; project?: ProjectFiles };
 
 const setSuggestion = StateEffect.define<Suggestion>();
 
 class GhostText extends WidgetType {
-  constructor(readonly text: string, readonly source: "project" | "model") {
+  constructor(readonly text: string, readonly source: "project" | "symbol" | "model") {
     super();
   }
   eq(other: GhostText) {
@@ -46,6 +47,7 @@ class GhostText extends WidgetType {
     span.textContent = this.text;
     span.dataset.source = this.source;
     if (this.source === "project") span.title = "Workspace file suggestion (local)";
+    if (this.source === "symbol") span.title = "Identifier from this file (local)";
     return span;
   }
 }
@@ -172,6 +174,14 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
                 this.queue.schedule({ doc: state.doc, pos, prefix: "", suffix: "", source: "project", project }, tail);
                 return;
               }
+            }
+          }
+          if (supportsSymbols(filePath)) {
+            const tail = localIdentifierTail(syntaxTree(state), state.doc.length,
+              (from, to) => state.sliceDoc(from, to), line.from, pos);
+            if (tail !== null) {
+              this.queue.schedule({ doc: state.doc, pos, prefix: "", suffix: "", source: "symbol" }, tail);
+              return;
             }
           }
           if (pos !== line.to) {
