@@ -16,7 +16,7 @@ function within(root, target) {
   return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
 }
 
-async function getManifest(workspace) {
+async function getManifest(workspace, kind) {
   if (!workspace) throw new Error("Open an existing project folder first.");
   const root = await fs.realpath(workspace);
   let manifest;
@@ -33,8 +33,8 @@ async function getManifest(workspace) {
   let parsed;
   try { parsed = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, "")); }
   catch { throw new Error("The root package.json is not valid JSON."); }
-  const script = parsed?.scripts?.test;
-  if (typeof script !== "string" || !script.trim()) throw new Error("This project does not declare scripts.test in its root package.json.");
+  const script = parsed?.scripts?.[kind];
+  if (typeof script !== "string" || !script.trim()) throw new Error(`This project does not declare scripts.${kind} in its root package.json.`);
   if (script.length > SCRIPT_LIMIT) throw new Error("The test script is too long to display for approval.");
   return { root, script, digest: createHash("sha256").update(bytes).digest("hex") };
 }
@@ -90,12 +90,13 @@ export class ProjectTestRunner {
     return this.active !== null;
   }
 
-  async preview(owner) {
+  async preview(owner, kind = "test") {
     this.approvals.delete(owner);
-    const manifest = await getManifest(this.workspace());
+    if (kind !== "test" && kind !== "typecheck") throw new Error("Unsupported project check.");
+    const manifest = await getManifest(this.workspace(), kind);
     const token = randomUUID();
-    this.approvals.set(owner, { ...manifest, token, expiresAt: Date.now() + APPROVAL_MS });
-    return { token, workspace: manifest.root, script: manifest.script, command: "npm --ignore-scripts run test", timeoutMs: this.timeoutMs };
+    this.approvals.set(owner, { ...manifest, kind, token, expiresAt: Date.now() + APPROVAL_MS });
+    return { token, workspace: manifest.root, script: manifest.script, command: `npm --ignore-scripts run ${kind}`, timeoutMs: this.timeoutMs };
   }
 
   async run(owner, token) {
@@ -107,7 +108,7 @@ export class ProjectTestRunner {
     if (approval.expiresAt <= Date.now()) throw new Error("That approval expired. Review the test again.");
     const checked = async () => {
       let current;
-      try { current = await getManifest(this.workspace()); } catch { /* fail closed */ }
+      try { current = await getManifest(this.workspace(), approval.kind); } catch { /* fail closed */ }
       if (!current || current.root !== approval.root || current.digest !== approval.digest)
         throw new Error("The workspace or package.json changed. Review the test again.");
     };
@@ -118,7 +119,7 @@ export class ProjectTestRunner {
       const runtime = await findRuntime(approval.root);
       await checked();
       if (state.reason) return { status: state.reason, exitCode: null, output: "", truncated: false, locations: [] };
-      const result = await this.execute(state, approval.root, runtime);
+      const result = await this.execute(state, approval.root, runtime, approval.kind);
       const locations = result.status === "failed" ? await testFailureLocations(approval.root, result.output) : [];
       return { ...result, locations };
     } finally {
@@ -126,7 +127,7 @@ export class ProjectTestRunner {
     }
   }
 
-  execute(state, root, runtime) {
+  execute(state, root, runtime, kind) {
     return new Promise((resolve) => {
       let output = "";
       let truncated = false;
@@ -158,7 +159,7 @@ export class ProjectTestRunner {
         const value = process.env[key];
         if (value) env[key] = value;
       }
-      const child = spawn(runtime.node, [runtime.npm, "--ignore-scripts", "--prefix", root, "--script-shell", scriptShell, "run", "test"], {
+      const child = spawn(runtime.node, [runtime.npm, "--ignore-scripts", "--prefix", root, "--script-shell", scriptShell, "run", kind], {
         cwd: root,
         env,
         shell: false,

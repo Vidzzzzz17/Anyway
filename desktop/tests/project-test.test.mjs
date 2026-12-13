@@ -99,3 +99,22 @@ test("the approved npm subprocess does not inherit an app-only token", async (t)
   assert.match(result.output, /TOKEN_ABSENT/);
   assert.doesNotMatch(result.output, /TOKEN_PRESENT|fixture-sentinel/);
 });
+
+test("typecheck runs only the selected, approved script and returns a source location", async (t) => {
+  const { root, write, runner } = await fixture(t);
+  const check = "node types.mjs";
+  await write("package.json", JSON.stringify({
+    scripts: { test: "node hook.mjs", typecheck: check, pretypecheck: "node hook.mjs" },
+  }));
+  await write("types.mjs", "console.log(\"value.ts(1,14): error TS2322: Type mismatch.\");process.exitCode=2;");
+  await assert.rejects(runner.preview(1, "build"), /Unsupported/);
+  const reviewed = await runner.preview(1, "typecheck");
+  assert.equal(reviewed.command, "npm --ignore-scripts run typecheck");
+  assert.equal(reviewed.script, check);
+  const result = await runner.run(1, reviewed.token);
+  assert.equal(result.status, "failed");
+  assert.equal(result.exitCode, 2);
+  assert.deepEqual(result.locations.map(({ relative, line, column }) => [relative, line, column]),
+    [["value.ts", 1, 14]]);
+  await assert.rejects(fs.stat(path.join(root, "hook-ran.txt")), { code: "ENOENT" });
+});

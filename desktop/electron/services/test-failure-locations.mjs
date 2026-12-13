@@ -28,9 +28,13 @@ export async function testFailureLocations(root, output) {
     // Node's TAP reporter strips "at" from frames inside its indented stack block.
     const entry = clean.match(/^\s*at[ \t]+(.{1,2048})$/)?.[1]
       ?? (tapStackIndent !== null && indentation > tapStackIndent && clean.length <= 2048 ? clean.trim() : null);
-    if (!entry) continue;
-    const inner = entry.endsWith(")") ? entry.slice(entry.indexOf(" (") + 2, -1) : entry;
-    const match = inner.match(/^(.+):([1-9]\d{0,6}):([1-9]\d{0,6})$/);
+    // Match only the compiler's plain-text file(line,column): error TS… form.
+    const compiler = clean.length <= 2048
+      ? clean.match(/^([^\t]+)\(([1-9]\d{0,6}),([1-9]\d{0,6})\): error TS[1-9]\d{2,5}:/)
+      : null;
+    if (!entry && !compiler) continue;
+    const inner = entry?.endsWith(")") ? entry.slice(entry.indexOf(" (") + 2, -1) : entry;
+    const match = compiler ?? inner?.match(/^(.+):([1-9]\d{0,6}):([1-9]\d{0,6})$/);
     if (!match) continue;
     const [, address, line, column] = match;
     let candidate;
@@ -40,7 +44,7 @@ export async function testFailureLocations(root, output) {
         if (url.hostname || url.search || url.hash) continue;
         candidate = fileURLToPath(url);
       } else {
-        if (!path.isAbsolute(address) && !address.startsWith("./") && !address.startsWith(".\\")) continue;
+        if (!compiler && !path.isAbsolute(address) && !address.startsWith("./") && !address.startsWith(".\\")) continue;
         candidate = path.resolve(root, address);
       }
       const relative = relativeAllowed(root, candidate);

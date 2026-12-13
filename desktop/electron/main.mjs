@@ -152,7 +152,7 @@ function registerIpc(win) {
 
   const testOwner = win.webContents.id;
   win.webContents.once("destroyed", () => projectTests.dispose(testOwner));
-  handle("project-test:preview", (event) => projectTests.preview(event.sender.id));
+  handle("project-test:preview", (kind, event) => projectTests.preview(event.sender.id, kind));
   handle("project-test:run", (token, event) => {
     if (terminal.isRunning()) throw new Error("Stop the running terminal command before starting project tests.");
     return projectTests.run(event.sender.id, token);

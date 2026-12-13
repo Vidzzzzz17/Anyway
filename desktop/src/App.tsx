@@ -89,7 +89,7 @@ export default function App() {
   const [view, setView] = useState<SidebarView>("files");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [projectTestOpen, setProjectTestOpen] = useState(false);
+  const [projectTestOpen, setProjectTestOpen] = useState<"test" | "typecheck" | null>(null);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [git, setGit] = useState<GitStatus | null>(null);
@@ -1020,7 +1020,12 @@ export default function App() {
         {
           label: "Review project test…",
           disabled: !root || terminalRunning,
-          onSelect: () => setProjectTestOpen(true),
+          onSelect: () => setProjectTestOpen("test"),
+        },
+        {
+          label: "Review project typecheck…",
+          disabled: !root || terminalRunning,
+          onSelect: () => setProjectTestOpen("typecheck"),
         },
         {
           label: "Run Build (npm run build)",
@@ -1362,7 +1367,7 @@ export default function App() {
                         <Undo2 size={11} />
                         Undo AI edit
                       </button>
-                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen(true)} disabled={terminalRunning}>
+                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("test")} disabled={terminalRunning}>
                         Review test…
                       </button>
                     </>
@@ -1477,16 +1482,16 @@ export default function App() {
         onClose={() => setQuickOpen(false)}
       />
       {projectTestOpen ? (
-        <ProjectTestDialog onClose={() => setProjectTestOpen(false)} onOpenFrame={async (frame: ProjectTestLocation) => {
+        <ProjectTestDialog kind={projectTestOpen} onClose={() => setProjectTestOpen(null)} onOpenFrame={async (frame: ProjectTestLocation) => {
           const tab = tabsRef.current.find((item) =>
             api.platform === "win32" ? item.path.toLowerCase() === frame.path.toLowerCase() : item.path === frame.path,
           );
-          if (tab && tab.content !== tab.saved) throw new Error("Save the file and rerun the test before navigating.");
+          if (tab && tab.content !== tab.saved) throw new Error("Save the file and rerun the check before navigating.");
           const snapshot = await api.fs.readSymbolTarget(frame.path);
           const line = snapshot.content.split(/\r?\n/)[frame.line - 1];
           if (line === undefined || frame.column > line.length + 1)
-            throw new Error("The reported location no longer exists. Rerun the test to refresh it.");
-          setProjectTestOpen(false);
+            throw new Error("The reported location no longer exists. Rerun the check to refresh it.");
+          setProjectTestOpen(null);
           await jumpToSymbol({ ...frame, kind: "reference" }, line.slice(frame.column - 1, frame.column));
         }} />
       ) : null}

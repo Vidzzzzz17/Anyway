@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld("anyway", {
     onExit: (callback) => listen("term:exit", callback),
   },
   projectTest: {
-    preview: () => invoke("project-test:preview"),
+    preview: (kind = "test") => invoke("project-test:preview", kind),
     run: (approvalToken) => invoke("project-test:run", approvalToken),
     cancel: () => invoke("project-test:cancel"),
   },

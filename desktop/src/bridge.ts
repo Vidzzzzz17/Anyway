@@ -175,7 +175,7 @@ export type AnywayApi = {
     onExit: (callback: (data: TermExit) => void) => Unsubscribe;
   };
   projectTest: {
-    preview: () => Promise<ProjectTestPreview>;
+    preview: (kind?: "test" | "typecheck") => Promise<ProjectTestPreview>;
     run: (approvalToken: string) => Promise<ProjectTestResult>;
     cancel: () => Promise<boolean>;
   };

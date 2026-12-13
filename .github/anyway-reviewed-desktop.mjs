@@ -22,10 +22,13 @@ writeFileSync(file('modules/local-helper.ts'), 'export const moduleProbe = true;
 writeFileSync(file('tab.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
+const compiler = join(process.cwd(), 'desktop', 'node_modules', 'typescript', 'lib', 'tsc.js');
+const typecheckScript = 'node "' + compiler + '" --pretty false --noEmit type-fixture.ts';
+writeFileSync(file('type-fixture.ts'), 'export const amount: number = "bad";');
 writeFileSync(file('package.json'), JSON.stringify({
   name: 'anyway-approval-fixture',
   private: true,
-  scripts: { test: 'node --experimental-strip-types --test project-check.test.mjs', pretest: 'node pretest-fixture.mjs' },
+  scripts: { test: 'node --experimental-strip-types --test project-check.test.mjs', pretest: 'node pretest-fixture.mjs', typecheck: typecheckScript, pretypecheck: 'node pretest-fixture.mjs' },
 }));
 writeFileSync(file('project-check.test.mjs'), [
   'import test from "node:test";',
@@ -173,6 +176,17 @@ try {
     await until(()=>val('!document.querySelector(".project-test-dialog") && document.querySelector(".cm-activeLine")?.textContent.includes("the reviewed export has the expected value")'),'stack frame did not focus the exact failing line');
     console.log('PASS real npm failure stack frame opened its exact source line');
   })) throw Error('Installed test-source scenario failed');
+  {
+    await click('.menu-trigger','Run'); await click('.menu-item','Review project typecheck');
+    await until(()=>val('document.querySelector(".project-test-dialog[open]")?.textContent.includes("npm --ignore-scripts run typecheck")'),'typecheck approval was not shown');
+    assert(await val('document.querySelector(".project-test-dialog pre")?.textContent.includes("--pretty false --noEmit type-fixture.ts")'));
+    await click('.project-test-dialog button','Run npm typecheck');
+    await until(()=>val('document.querySelector(".project-test-dialog .terminal-output")?.textContent.includes("TS2322")'),'real compiler error was not reported',25000);
+    await click('.project-test-frame','type-fixture.ts:');
+    await until(()=>val('!document.querySelector(".project-test-dialog") && document.querySelector(".cm-activeLine")?.textContent.includes("export const amount")'),'compiler link did not focus the source');
+    assert.equal(existsSync(file('unapproved-hook.txt')),false);
+    console.log('PASS separately approved real project typecheck linked its compiler error to source');
+  }
   await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
     await open('tab.ts');await editor();
     await cmd('Input.insertText',{text:'const probe ='});
