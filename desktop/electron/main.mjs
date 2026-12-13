@@ -106,6 +106,7 @@ function registerIpc(win) {
   handle("fs:listAll", () => files.listAll());
   handle("fs:read", (filePath) => files.readFile(filePath));
   handle("fs:write", (filePath, content) => files.writeFile(filePath, content));
+  handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:search", (query) => files.search(query));
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));

@@ -20,6 +20,9 @@ export type GitStatus = {
 export type FileRead = { content: string; mtimeMs: number };
 
 export type ProposedFile = { fileName: string; content: string };
+export type ReviewSnapshot = FileRead & { ctimeMs: number; dev: number; ino: number };
+export type ReviewedFile = ProposedFile & { before: ReviewSnapshot };
+export type ReviewedChange = { path: string; content: string; expected: ReviewSnapshot };
 
 export type Proposal = {
   summary: string;
@@ -27,6 +30,8 @@ export type Proposal = {
   files: ProposedFile[];
   model: string;
 };
+
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[] };
 
 export type SearchResult = { path: string; relative: string; line: number; text: string };
 
@@ -102,6 +107,10 @@ export type AnywayApi = {
     listAll: () => Promise<string[]>;
     read: (filePath: string) => Promise<FileRead>;
     write: (filePath: string, content: string) => Promise<{ mtimeMs: number }>;
+    applyReviewed: (changes: ReviewedChange[]) => Promise<{
+      written: { path: string; after: ReviewSnapshot }[];
+      failure: string | null;
+    }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
@@ -135,7 +144,7 @@ export type AnywayApi = {
       files: { name: string; content: string }[];
       provider: AiProvider;
       model: string;
-    }) => Promise<Proposal>;
+    }) => Promise<ReviewedProposal>;
     onProgress: (callback: (step: AgentStep) => void) => Unsubscribe;
     complete: (payload: { prefix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;
     test: (payload: {
