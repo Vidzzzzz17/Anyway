@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from "react";
+import { api, errorMessage, type ProjectTestPreview, type ProjectTestResult } from "../bridge";
+
+export function ProjectTestDialog({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const running = useRef(false);
+  const [preview, setPreview] = useState<ProjectTestPreview | null>(null);
+  const [result, setResult] = useState<ProjectTestResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState("");
+  const [review, setReview] = useState(0);
+
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setPreview(null);
+    setError("");
+    setResult(null);
+    void api.projectTest.preview()
+      .then((reply) => { if (active) setPreview(reply); })
+      .catch((error: unknown) => { if (active) setError(errorMessage(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [review]);
+
+  const run = async () => {
+    if (!preview || running.current) return;
+    running.current = true;
+    setError("");
+    setBusy(true);
+    const { token } = preview;
+    try {
+      setResult(await api.projectTest.run(token));
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      running.current = false;
+      setBusy(false);
+      setStopping(false);
+      setPreview(null);
+    }
+  };
+
+  const stop = async () => {
+    setStopping(true);
+    try {
+      await api.projectTest.cancel();
+    } catch (error) {
+      setError(errorMessage(error));
+      setStopping(false);
+    }
+  };
+
+  const status = result && {
+    passed: "Passed",
+    failed: "Failed",
+    "timed-out": "Timed out",
+    cancelled: "Cancelled",
+    error: "Could not start the tests",
+  }[result.status];
+
+  return (
+    <dialog
+      ref={dialog}
+      className="modal project-test-dialog"
+      aria-labelledby="project-test-title"
+      style={{ width: "min(620px, 90vw)", maxHeight: "80vh", color: "inherit", padding: 0 }}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!running.current) onClose();
+      }}
+    >
+      <div className="modal-header">
+        <h2 className="modal-title" id="project-test-title">Project test</h2>
+      </div>
+      <div className="modal-body">
+        {loading ? <p role="status">Checking the project’s root package.json…</p> : null}
+        {preview ? (
+          <section aria-label="Test approval details">
+            <p className="field-label">Working folder</p>
+            <p style={{ overflowWrap: "anywhere" }}>{preview.workspace}</p>
+            <p className="field-label">Command</p>
+            <code>{preview.command}</code>
+            <p className="field-label">Existing scripts.test entry</p>
+            <pre className="terminal-output" style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{preview.script}</pre>
+            <p>This runs code from your project. Continue only if you trust it. Pre-test and post-test scripts are skipped.</p>
+            <p>The run stops after {Math.round(preview.timeoutMs / 1000)} seconds, or you can stop it yourself.</p>
+          </section>
+        ) : null}
+        {busy ? <p role="status">{stopping ? "Stopping the test…" : "Running the approved test…"}</p> : null}
+        {error ? <p role="alert" className="form-message is-error">{error}</p> : null}
+        {result ? (
+          <section aria-label="Test result">
+            <p role="status" className="project-test-status">
+              <strong>{status}{result.exitCode === null ? "" : ` (exit ${result.exitCode})`}</strong>
+            </p>
+            {result.truncated ? <p>Older output was omitted to keep this view responsive.</p> : null}
+            <pre className="terminal-output" style={{ maxHeight: "16rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result.output || "No output."}</pre>
+          </section>
+        ) : null}
+        <div className="modal-actions">
+          {busy ? (
+            <button type="button" className="ghost-button" onClick={() => void stop()} disabled={stopping}>Stop test</button>
+          ) : (
+            <button type="button" className="ghost-button" onClick={onClose} autoFocus>{preview ? "Cancel" : "Close"}</button>
+          )}
+          {preview && !busy ? (
+            <button type="button" className="primary-button" onClick={() => void run()}>Run npm test</button>
+          ) : null}
+          {!loading && !busy && !preview ? (
+            <button type="button" className="primary-button" onClick={() => setReview((value) => value + 1)}>Review another run</button>
+          ) : null}
+        </div>
+      </div>
+    </dialog>
+  );
+}

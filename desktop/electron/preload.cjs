@@ -47,6 +47,11 @@ contextBridge.exposeInMainWorld("anyway", {
     onData: (callback) => listen("term:data", callback),
     onExit: (callback) => listen("term:exit", callback),
   },
+  projectTest: {
+    preview: () => invoke("project-test:preview"),
+    run: (approvalToken) => invoke("project-test:run", approvalToken),
+    cancel: () => invoke("project-test:cancel"),
+  },
   ai: {
     propose: (payload) => invoke("ai:propose", payload),
     agent: (payload) => invoke("ai:agent", payload),
