@@ -21,7 +21,7 @@ mkdirSync(file('modules'));
 writeFileSync(file('modules/local-helper.ts'), 'export const moduleProbe = true;\n');
 writeFileSync(file('tab.ts'), '');
 const identifierFixture = 'const invoiceSubtotal = 34;\n';
-writeFileSync(file('identifier-tab.ts'), identifierFixture);
+writeFileSync(file('identifier-tab.ts'), '');
 writeFileSync(file('race.ts'), '\nexport const following = true;\n');
 writeFileSync(file('escape.ts'), '');
 writeFileSync(file('package.json'), JSON.stringify({
@@ -128,7 +128,10 @@ try {
   const fresh=async (f, expected)=>until(()=>readFileSync(file(f),'utf8')===expected,'unexpected saved content for '+f);
   const phase=async(name,f)=>{try{await f();report(name);}catch(e){console.error('FAIL '+name+': '+e.message);return false;}return true;};
   const open=async (name)=>{await click('.tree-row',name);await until(()=>val('document.querySelector(".tab.is-active")?.textContent.includes('+JSON.stringify(name)+') && !!document.querySelector(".cm-content")'),'CodeMirror did not open '+name);};
-  const editor=()=>val('document.querySelector(".cm-content").focus()');
+  const editor=async()=>{
+    await val('document.querySelector(".cm-content").focus()');
+    await until(()=>val('document.activeElement === document.querySelector(".cm-content") && !!document.querySelector(".cm-focused")'), 'editor focus did not settle');
+  };
   const has=sel=>val('!!document.querySelector('+JSON.stringify(sel)+')');
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
@@ -162,6 +165,7 @@ try {
   await phase('Tab: real ghost text, Tab acceptance and Ctrl+S wrote exact text',async()=>{
     await open('tab.ts');await editor();
     await cmd('Input.insertText',{text:'const probe ='});
+    await until(()=>val('document.querySelector(".cm-activeLine")?.textContent.startsWith("const probe =")'),'model fixture typing did not reach editor');
     await until(()=>has('.cm-ghost'),'ghost text absent');
     await key('Tab','Tab',9);
     await key('s','KeyS',83,2);
@@ -324,7 +328,6 @@ try {
   await phase('Local identifier Tab completes normal code without the model', async () => {
     await open('identifier-tab.ts');
     await editor();
-    await key('End','End',35,2); // End of file.
     await val(`window.identifierTabLatency = new Promise(resolve => {
       const start = performance.now();
       const observer = new MutationObserver(() => {
@@ -334,13 +337,14 @@ try {
       observer.observe(document.querySelector('.cm-content'), { childList: true, subtree: true });
       setTimeout(() => { observer.disconnect(); resolve(null); }, 1500);
     }); true`);
-    await cmd('Input.insertText',{text:'const total = invoiceSub'});
+    await cmd('Input.insertText',{text:identifierFixture+'const total = invoiceSub'});
+    await until(()=>val('[...document.querySelectorAll(".cm-line")].some(el=>el.textContent === "const invoiceSubtotal = 34;") && document.querySelector(".cm-activeLine")?.textContent.startsWith("const total = invoiceSub")'), 'identifier fixture typing did not reach editor');
     const observed = await val('window.identifierTabLatency');
     assert.equal(observed?.text, 'total');
     console.log('Identifier ghost visible after '+Math.round(observed.ms)+'ms including DevTools typing; no model wait');
     await delay(600);
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
-    assert.equal(readFileSync(file('identifier-tab.ts'), 'utf8'), identifierFixture);
+    assert.equal(readFileSync(file('identifier-tab.ts'), 'utf8'), '');
     await key('Tab','Tab',9);
     await key('s','KeyS',83,2);
     await fresh('identifier-tab.ts', identifierFixture+'const total = invoiceSubtotal');
