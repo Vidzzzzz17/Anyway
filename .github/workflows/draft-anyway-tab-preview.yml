@@ -1,0 +1,63 @@
+name: Draft the tested Anyway Windows 0.1.2 preview
+
+on:
+  push:
+    branches: [release/draft-anyway-windows-0.1.2]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  stage-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EXPECTED_COMMIT: 3546cf1b200a59f8be4f2bc3fd68f9741611afa2
+      EXPECTED_DESKTOP: 89b24527c8c984ec72b7ffd7eba76ae51abb9092
+      EXPECTED_RUN: '49140435974'
+      RELEASE_TAG: windows-preview-0.1.2
+    steps:
+      - name: Verify successful tested source and exact desktop tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/"$EXPECTED_RUN" --jq '.head_sha + " " + .conclusion')" = "$EXPECTED_COMMIT success"
+          tree_for() {
+            local tree
+            tree="$(gh api repos/"$GITHUB_REPOSITORY"/commits/"$1" --jq '.commit.tree.sha')"
+            gh api repos/"$GITHUB_REPOSITORY"/git/trees/"$tree" --jq '.tree[] | select(.path == "desktop").sha'
+          }
+          test "$(tree_for "$EXPECTED_COMMIT")" = "$EXPECTED_DESKTOP"
+      - uses: actions/download-artifact@v4
+        with:
+          name: anyway-0.1.2-windows-candidate
+          run-id: 49140435974
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: candidate
+      - name: Upload only to a draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: candidate
+        run: |
+          test "$(jq -r .source_commit BUILD-PROVENANCE.json)" = "$EXPECTED_COMMIT"
+          test "$(jq -r .workflow_run BUILD-PROVENANCE.json)" = "$EXPECTED_RUN"
+          test "$(jq -r .signature BUILD-PROVENANCE.json)" = 'unsigned'
+          sha256sum -c SHA256SUMS.txt
+          test "$(jq -r .sha256 BUILD-PROVENANCE.json)" = '127e59a37aa4e046b27d8e13367424cee29f62dde78097ce19096ee981a93b33'
+          test "$(sha256sum Anyway-Setup-0.1.2-x64.exe | cut -d ' ' -f 1)" = "$(jq -r .sha256 BUILD-PROVENANCE.json)"
+          cat > notes.md <<'NOTES'
+          Unsigned Windows x64 preview of the Anyway desktop editor.
+
+          - Tab waits less after typing and cancels outdated completions if you edit again, dismiss, or leave the editor.
+          - Tab uses a short window of following code and avoids repeating lines already in the file.
+          - Keeps the reviewed diff and stale-file safeguards in 0.1.1.
+          - Clean Windows install and completion/review regression passed using synthetic code and a loopback mock model. This checks the editor and request handling, not real-model latency or quality.
+
+          Windows may show a publisher or SmartScreen warning. Verify the installer against the attached SHA-256 file before installing. See the [verification run](https://github.com/vidit5791/Anyway-/actions/runs/49140435974) and attached build provenance.
+          NOTES
+          gh release create "$RELEASE_TAG" Anyway-Setup-0.1.2-x64.exe SHA256SUMS.txt BUILD-PROVENANCE.json \
+            --repo "$GITHUB_REPOSITORY" --target "$EXPECTED_COMMIT" \
+            --title 'Anyway 0.1.2 · Windows preview' --draft --prerelease --latest=false --notes-file notes.md
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,url --jq 'select(.isDraft == true).url'
