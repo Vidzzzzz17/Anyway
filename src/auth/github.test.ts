@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { calculatePKCECodeChallenge } from "oauth4webapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { handleGithubAuth } from "./github.server";
+import { handleAccountAuth } from "./github.server";
 import server from "../server";
 
 const origin = "https://anyway.substrate.vercel.app";
@@ -45,7 +45,7 @@ afterEach(() => {
 describe("Anyway GitHub identity", () => {
   it("accepts a 32-byte secret encoded in hex", async () => {
     const request = new Request(origin + "/api/auth/github/session");
-    const response = await handleGithubAuth(request, {
+    const response = await handleAccountAuth(request, {
       ...env,
       ANYWAY_AUTH_SECRET: Buffer.alloc(32, 7).toString("hex"),
     });
@@ -54,14 +54,14 @@ describe("Anyway GitHub identity", () => {
 
   it("preserves guest access when no credentials are configured", async () => {
     const request = new Request(origin + "/api/auth/github/session");
-    const response = await handleGithubAuth(request, {});
+    const response = await handleAccountAuth(request, {});
     expect(await response!.json()).toEqual({ configured: false, user: null });
-    expect(await handleGithubAuth(new Request(origin + "/app"), env)).toBeUndefined();
+    expect(await handleAccountAuth(new Request(origin + "/app"), env)).toBeUndefined();
   });
 
   it("refuses alternate hosts and cross-origin sign-in or sign-out", async () => {
     const host = new Request("https://invalid.example/api/auth/github/start", { method: "POST" });
-    expect((await handleGithubAuth(host, env))?.status).toBe(503);
+    expect((await handleAccountAuth(host, env))?.status).toBe(503);
     for (const route of ["start", "logout"]) {
       expect(
         (await call(route, { method: "POST", headers: { Origin: "https://invalid.example" } }))
