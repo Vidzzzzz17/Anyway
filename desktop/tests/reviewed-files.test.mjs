@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { captureReviewFile, applyReviewedChanges } from "./reviewed-files.mjs";
+import { captureReviewFile, applyReviewedChanges } from "../electron/services/reviewed-files.mjs";
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-reviewed-"));
@@ -75,4 +75,13 @@ test("an outside target or invalid UTF-8 is not eligible for review", async (t) 
   assert.equal(result.written.length, 0);
   await fs.writeFile(one, Buffer.from([0xc0, 0xa0]));
   await assert.rejects(captureReviewFile(root, one), /UTF-8/);
+});
+
+test("an unpaired Unicode surrogate cannot change any reviewed target", async (t) => {
+  const { root, one, two, baseline, changes } = await fixture(t);
+  const result = await applyReviewedChanges(root, [changes[0], { ...changes[1], content: "\uD800" }]);
+  assert.equal(result.written.length, 0);
+  assert.match(result.failure, /Invalid reviewed update/);
+  assert.equal(await fs.readFile(one, "utf8"), baseline);
+  assert.equal(await fs.readFile(two, "utf8"), baseline);
 });

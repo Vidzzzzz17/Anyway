@@ -82,6 +82,7 @@ export async function applyReviewedChanges(root, changes) {
     for (const change of changes) {
       if (typeof change?.path !== "string" || typeof change.content !== "string" ||
           Buffer.byteLength(change.content) > MAX_REVIEW_BYTES || change.content.includes("\0") ||
+          Buffer.from(change.content).toString("utf8") !== change.content ||
           !change.expected || typeof change.expected.content !== "string") throw new Error("Invalid reviewed update.");
       let real;
       try { real = await checkedPath(root, change.path); } catch { throw changed(change.path); }

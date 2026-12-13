@@ -20,7 +20,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: node --test desktop/electron/services/reviewed-files.test.mjs
+      - run: node --test desktop/tests/reviewed-files.test.mjs
       - run: npm ci
         working-directory: desktop
       - run: npm run typecheck
