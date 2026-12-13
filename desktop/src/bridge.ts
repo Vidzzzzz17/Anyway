@@ -31,7 +31,9 @@ export type Proposal = {
   model: string;
 };
 
-export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[] };
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
+
+export type SyntaxProblem = { from: number; to: number; code: number; message: string };
 
 export type SymbolLocation = {
   path: string;
@@ -52,6 +54,7 @@ export type SymbolLookup = {
   mode: "compiler" | "name";
   renameLocations: SymbolLocation[];
   renameReason: string;
+  renameAnchor?: string | null;
 };
 export type SymbolPosition = { symbol: string; line: number; column: number };
 export type NavigationKind = "definition" | "reference" | "rename";
@@ -126,6 +129,17 @@ export type ProjectTestResult = {
   locations: ProjectTestLocation[];
 };
 
+export type DebugAction = "continue" | "step-over" | "step-in" | "step-out";
+export type DebugPreview = { token: string; file: string; workspace: string; line: number };
+export type DebugFrame = { name: string; path: string | null; line: number; column: number };
+export type DebugState = {
+  id: string;
+  status: "starting" | "running" | "paused" | "stopping" | "finished" | "stopped" | "error";
+  frames: DebugFrame[];
+  output: string;
+  message: string | null;
+};
+
 type Unsubscribe = () => void;
 
 export type AnywayApi = {
@@ -154,7 +168,14 @@ export type AnywayApi = {
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
+    syntax: (extension: string, buffer: string) => Promise<SyntaxProblem[] | null>;
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
+    renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
+      Promise<ReviewedProposal>;
+    applyRename: (token: string) => Promise<{
+      written: { path: string; after: ReviewSnapshot }[];
+      failure: string | null;
+    }>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
     onChanged: (callback: () => void) => Unsubscribe;
@@ -171,8 +192,15 @@ export type AnywayApi = {
     onData: (callback: (data: TermData) => void) => Unsubscribe;
     onExit: (callback: (data: TermExit) => void) => Unsubscribe;
   };
+  debug: {
+    preview: (file: string, line: number) => Promise<DebugPreview>;
+    start: (token: string) => Promise<{ id: string }>;
+    step: (id: string, action: DebugAction) => Promise<void>;
+    stop: () => Promise<boolean>;
+    onState: (callback: (state: DebugState) => void) => Unsubscribe;
+  };
   projectTest: {
-    preview: () => Promise<ProjectTestPreview>;
+    preview: (kind?: "test" | "typecheck") => Promise<ProjectTestPreview>;
     run: (approvalToken: string) => Promise<ProjectTestResult>;
     cancel: () => Promise<boolean>;
   };

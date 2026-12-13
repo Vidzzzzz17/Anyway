@@ -22,3 +22,11 @@ Anyway is a review-first coding editor and does not claim feature parity with Cu
 | Hosted workflows | Verify authentication, model access, spending limits and data handling separately. Don't assume a Windows result applies to the web app. |
 
 For comparison, see [Cursor's feature help](https://cursor.com/help) and [Cursor's product overview](https://cursor.com/product). These are reference workflows, not implementation or branding requirements.
+
+## Windows preview workflows
+
+- **Agent:** multi-file changes must quote uniquely matching source from files supplied to the model. A bad match in any file rejects the whole proposal. A separate click still approves project test execution. A packaged fixture with a deterministic provider is only a workflow check; track real-model success separately.
+- **Tab:** try a matching local identifier or relative import before calling the configured provider. Fast local hits don't establish generation speed or multi-file completion.
+- **F2:** review the exact files and proposed diff before changing supported local JS/TS symbols. Renames that can't prove bounded workspace coverage are refused. Preview remains useful even when applying is unavailable.
+- **Diagnostics:** JS/TS syntax checks read only the active buffer. A separate Run menu option reviews and runs an existing root `scripts.typecheck` command, with compiler output links. This is not full-time project-wide language-server diagnostics.
+- **Debugging:** the local Node debugger runs a reviewed, saved workspace script using the installed Node runtime. It supports an entry pause, a selected-line breakpoint, stepping, and source links for local stack frames. It is not a full VS Code extension or debug-adapter host.

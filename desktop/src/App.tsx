@@ -27,6 +27,7 @@ import { CodeEditor } from "./components/CodeEditor";
 import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
 import { DiffView } from "./components/DiffView";
 import { NewEntryDialog } from "./components/NewEntryDialog";
+import { ProjectDebugDialog } from "./components/ProjectDebugDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { SettingsPage } from "./components/SettingsPage";
@@ -89,7 +90,8 @@ export default function App() {
   const [view, setView] = useState<SidebarView>("files");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [projectTestOpen, setProjectTestOpen] = useState(false);
+  const [projectTestOpen, setProjectTestOpen] = useState<"test" | "typecheck" | null>(null);
+  const [debugFile, setDebugFile] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [git, setGit] = useState<GitStatus | null>(null);
@@ -116,6 +118,7 @@ export default function App() {
   const [symbolJump, setSymbolJump] = useState<(SymbolLocation & { symbol: string; id: number }) | undefined>();
   const [editorFocusRequest, setEditorFocusRequest] = useState(0);
   const symbolEpoch = useRef(0);
+  const renameOrigin = useRef<(SymbolPosition & { path: string }) | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
@@ -494,6 +497,7 @@ export default function App() {
     const id = ++symbolEpoch.current;
     setSymbolPanel({ kind, symbol, state: "loading" });
     const active = tabsRef.current.find((tab) => tab.path === activeRef.current);
+    renameOrigin.current = kind === "rename" && active ? { ...target, path: active.path } : null;
     try {
       const results = await api.fs.symbols({
         ...target, kind,
@@ -513,6 +517,42 @@ export default function App() {
       if (id === symbolEpoch.current) setSymbolPanel({ kind, symbol, state: "error", message: errorMessage(error) });
     }
   }, [jumpToSymbol, root]);
+
+  const reviewRename = async (newName: string) => {
+    const origin = renameOrigin.current;
+    const anchor = symbolPanel?.state === "ready" && symbolPanel.results.renameAnchor;
+    if (!origin || !anchor) return;
+    const clean = () => tabsRef.current.every((tab) => tab.content === tab.saved);
+    if (!clean()) {
+      setNotice("Save or discard all unsaved workspace edits before renaming.");
+      return;
+    }
+    if (proposal || agentPhase === "thinking" || proposalWriteInFlight.current) {
+      setNotice("Finish the current AI request or review before renaming.");
+      return;
+    }
+    const id = ++symbolEpoch.current;
+    const agentId = agentRequestId.current;
+    const workspace = rootRef.current;
+    setSymbolPanel({ kind: "rename", symbol: origin.symbol, state: "loading" });
+    try {
+      const { path: activePath, ...target } = origin;
+      const result = await api.fs.renamePreview({ ...target, activePath, newName, anchor });
+      if (symbolEpoch.current !== id || workspace !== rootRef.current) return;
+      if (!clean() || agentRequestId.current !== agentId) throw new Error("The editor changed. Restart Rename.");
+      setSymbolPanel(null);
+      setProposal(result);
+      setAgentPlan(result.plan);
+      setAgentSummary(result.summary);
+      setAgentError(null);
+      setAgentResult(null);
+      setAgentPhase("review");
+      setDiffState(proposalDiff(result.files[0]));
+    } catch (error) {
+      if (symbolEpoch.current === id)
+        setSymbolPanel({ kind: "rename", symbol: origin.symbol, state: "error", message: errorMessage(error) });
+    }
+  };
 
   const closeTab = useCallback((filePath: string) => {
     const current = tabsRef.current;
@@ -830,7 +870,11 @@ export default function App() {
     }));
     try {
       ensureNoUnsavedEdits(changes);
-      const { written, failure } = await api.fs.applyReviewed(changes);
+      if (proposal.renameToken && tabsRef.current.some((tab) => tab.content !== tab.saved))
+        throw new Error("Save or discard all unsaved workspace edits before applying a rename.");
+      const { written, failure } = proposal.renameToken
+        ? await api.fs.applyRename(proposal.renameToken)
+        : await api.fs.applyReviewed(changes);
       if (rootRef.current?.root !== currentRoot) return;
       if (written.length === 0) throw new Error(failure ?? "No reviewed changes were applied.");
       setTabs((prev) => {
@@ -1020,7 +1064,17 @@ export default function App() {
         {
           label: "Review project test…",
           disabled: !root || terminalRunning,
-          onSelect: () => setProjectTestOpen(true),
+          onSelect: () => setProjectTestOpen("test"),
+        },
+        {
+          label: "Review project typecheck…",
+          disabled: !root || terminalRunning,
+          onSelect: () => setProjectTestOpen("typecheck"),
+        },
+        {
+          label: "Debug saved JavaScript file…",
+          disabled: !root || !active || active.content !== active.saved || !/\.(?:js|mjs|cjs)$/i.test(active.path) || terminalRunning || !!debugFile,
+          onSelect: () => { if (active) setDebugFile(active.path); },
         },
         {
           label: "Run Build (npm run build)",
@@ -1151,6 +1205,14 @@ export default function App() {
   const diffActions =
     diffState?.kind === "proposal" ? (
       <>
+        {proposal?.renameToken && proposal.files.length > 1 ? (
+          <select aria-label="Review affected file" value={diffState.filePath}
+            onChange={(event) => openProposalDiff(event.target.value)}>
+            {proposal.files.map((file) => <option key={file.fileName} value={file.fileName}>
+              {file.fileName.slice((root?.root.length ?? 0) + 1)}
+            </option>)}
+          </select>
+        ) : null}
         <button type="button" className="primary-button" onClick={() => void acceptProposal()}>
           {proposal && proposal.files.length > 1 ? "Accept all" : "Accept"}
         </button>
@@ -1200,7 +1262,7 @@ export default function App() {
     return relative.split(/[\\/]/).filter(Boolean);
   }, [active, root]);
 
-  if (settingsOpen && settings) {
+  if (settingsOpen && settings && !debugFile) {
     return (
       <div className="app">
         <TitleBar
@@ -1360,9 +1422,9 @@ export default function App() {
                     <>
                       <button type="button" className="undo-chip" onClick={() => void undoAccepted()}>
                         <Undo2 size={11} />
-                        Undo AI edit
+                        Undo last change
                       </button>
-                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen(true)} disabled={terminalRunning}>
+                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("test")} disabled={terminalRunning}>
                         Review test…
                       </button>
                     </>
@@ -1425,6 +1487,7 @@ export default function App() {
                 )}
                 {!diffState && symbolPanel ? (
                   <SymbolNavigation panel={symbolPanel} onClose={dismissSymbols}
+                    onRenameReview={(name) => void reviewRename(name)}
                     onChoose={(location) => void jumpToSymbol(location, symbolPanel.symbol)}
                     onSwitch={() => {
                       if (symbolPanel.state === "ready") setSymbolPanel({ ...symbolPanel,
@@ -1477,17 +1540,29 @@ export default function App() {
         onClose={() => setQuickOpen(false)}
       />
       {projectTestOpen ? (
-        <ProjectTestDialog onClose={() => setProjectTestOpen(false)} onOpenFrame={async (frame: ProjectTestLocation) => {
+        <ProjectTestDialog kind={projectTestOpen} onClose={() => setProjectTestOpen(null)} onOpenFrame={async (frame: ProjectTestLocation) => {
           const tab = tabsRef.current.find((item) =>
             api.platform === "win32" ? item.path.toLowerCase() === frame.path.toLowerCase() : item.path === frame.path,
           );
-          if (tab && tab.content !== tab.saved) throw new Error("Save the file and rerun the test before navigating.");
+          if (tab && tab.content !== tab.saved) throw new Error("Save the file and rerun the check before navigating.");
           const snapshot = await api.fs.readSymbolTarget(frame.path);
           const line = snapshot.content.split(/\r?\n/)[frame.line - 1];
           if (line === undefined || frame.column > line.length + 1)
-            throw new Error("The reported location no longer exists. Rerun the test to refresh it.");
-          setProjectTestOpen(false);
+            throw new Error("The reported location no longer exists. Rerun the check to refresh it.");
+          setProjectTestOpen(null);
           await jumpToSymbol({ ...frame, kind: "reference" }, line.slice(frame.column - 1, frame.column));
+        }} />
+      ) : null}
+      {debugFile ? (
+        <ProjectDebugDialog file={debugFile} onClose={() => setDebugFile(null)} onFrame={async (frame) => {
+          if (!frame.path) return;
+          const file = frame.path;
+          const tab = tabsRef.current.find((item) => api.platform === "win32" ? item.path.toLowerCase() === file.toLowerCase() : item.path === file);
+          if (tab && tab.content !== tab.saved) throw new Error("This file has unsaved edits.");
+          const snapshot = await api.fs.readSymbolTarget(file);
+          const line = snapshot.content.split(/\r?\n/)[frame.line - 1];
+          if (line === undefined || frame.column > line.length + 1) throw new Error("The paused source location is no longer available.");
+          await jumpToSymbol({ path: file, relative: baseName(file), line: frame.line, column: frame.column, text: "", kind: "reference" }, line.slice(frame.column - 1, frame.column));
         }} />
       ) : null}
       <NewEntryDialog

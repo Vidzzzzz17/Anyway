@@ -3,10 +3,13 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
+import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
+import { createRenameReview } from "./services/rename-review.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
 import { ProjectTestRunner } from "./services/project-test.mjs";
+import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 
@@ -16,6 +19,7 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 let mainWindow = null;
 const projectTests = new ProjectTestRunner(files.getRoot);
+const debuggerSession = new ProjectDebugger(files.getRoot);
 
 app.setAppUserModelId("com.anyway.editor");
 
@@ -93,11 +97,13 @@ function registerIpc(win) {
   }));
 
   handle("dialog:openFolder", async () => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
     const opened = await files.chooseFolder(win);
     if (opened) settings.touchFolder(opened.root);
     return opened;
   });
   handle("dialog:openFolderAt", async (dir) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
     if (!dir || !fs.existsSync(dir)) throw new Error("That folder no longer exists.");
     const opened = await files.openFolderAt(dir);
     settings.touchFolder(opened.root);
@@ -112,12 +118,26 @@ function registerIpc(win) {
   handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:search", (query) => files.search(query));
+  let syntaxRequest = 0;
+  handle("fs:syntax", (extension, buffer, event) => {
+    if (event.sender !== win.webContents ||
+        typeof extension !== "string" || !/^(?:[cm]?[jt]s|[jt]sx)$/.test(extension) ||
+        typeof buffer !== "string" || buffer.length > 160 * 1024 ||
+        Buffer.byteLength(buffer) > 160 * 1024) return null;
+    const id = ++syntaxRequest;
+    const sender = event.sender;
+    return runCompilerNavigation({ mode: "syntax", extension, buffer },
+      () => !sender.isDestroyed() && syntaxRequest === id);
+  });
   let symbolRequest = 0;
   handle("fs:symbols", (request) => {
     const workspace = files.getNavigationWorkspace();
     const id = ++symbolRequest;
     return searchSymbols(workspace, request, () => files.getNavigationWorkspace() === workspace && symbolRequest === id);
   });
+  const renameReview = createRenameReview(files.getNavigationWorkspace, files.applyReviewed);
+  handle("fs:renamePreview", (request) => renameReview.preview(request));
+  handle("fs:applyRename", (token) => renameReview.apply(token));
   handle("fs:readSymbolTarget", async (filePath) => {
     const workspace = files.getNavigationWorkspace();
     const snapshot = await readNavigationTarget(workspace, filePath);
@@ -132,6 +152,7 @@ function registerIpc(win) {
   handle("git:commit", (message) => git.commit(message));
 
   handle("term:run", (command) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a terminal command.");
     if (projectTests.isRunning()) throw new Error("Stop the project test before starting a terminal command.");
     terminal.setTerminalSender(win.webContents);
     return terminal.run(command);
@@ -140,12 +161,28 @@ function registerIpc(win) {
 
   const testOwner = win.webContents.id;
   win.webContents.once("destroyed", () => projectTests.dispose(testOwner));
-  handle("project-test:preview", (event) => projectTests.preview(event.sender.id));
+  handle("project-test:preview", (kind, event) => projectTests.preview(event.sender.id, kind));
   handle("project-test:run", (token, event) => {
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a project test.");
     if (terminal.isRunning()) throw new Error("Stop the running terminal command before starting project tests.");
     return projectTests.run(event.sender.id, token);
   });
   handle("project-test:cancel", (event) => projectTests.stop(event.sender.id));
+
+  const debugOwner = testOwner;
+  win.webContents.once("destroyed", () => debuggerSession.dispose(debugOwner));
+  win.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) debuggerSession.dispose(debugOwner);
+  });
+  win.webContents.on("render-process-gone", () => debuggerSession.dispose(debugOwner));
+  handle("debug:preview", (file, line, event) => debuggerSession.preview(event.sender.id, file, line));
+  handle("debug:start", (token, event) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error("Open the main editor to debug.");
+    if (terminal.isRunning() || projectTests.isRunning()) throw new Error("Stop the running command or test before debugging.");
+    return debuggerSession.start(event.sender.id, token, (state) => send("debug:state", state));
+  });
+  handle("debug:step", (id, action, event) => debuggerSession.step(event.sender.id, id, action));
+  handle("debug:stop", (event) => debuggerSession.stop(event.sender.id));
 
   handle("ai:propose", (payload) => ai.propose(payload));
   handle("ai:agent", (payload, event) =>
@@ -412,6 +449,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  debuggerSession.dispose();
   projectTests.dispose();
   terminal.dispose();
 });

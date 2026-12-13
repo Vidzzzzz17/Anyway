@@ -1,13 +1,15 @@
-import type { FocusedEdit } from "../bridge";
+import { api, type FocusedEdit } from "../bridge";
+import { lintGutter, lintKeymap, linter, openLintPanel } from "@codemirror/lint";
 import { useEffect, useRef, useState } from "react";
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, type Text } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, keymap, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
-import { ArrowUpRight, Pencil, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, ListChecks, Pencil, Search, Sparkles, X } from "lucide-react";
 import type { NavigationKind, SymbolPosition } from "../bridge";
 import { identifierRangeAt, supportsSymbols } from "../symbol-target";
 import { highlightExtension, languageFor } from "../editor-theme";
+import { localIdentifierTail } from "../local-identifier-tab";
 import { projectImportTail } from "../project-tab";
 import { TabCompletionQueue, type TabContext } from "../tab-completion";
 
@@ -28,13 +30,13 @@ type Props = {
   onComplete?: (context: TabContext, signal: AbortSignal) => Promise<string>;
 };
 
-type Suggestion = { pos: number; text: string; source: "project" | "model" } | null;
-type EditorSnapshot = TabContext & { doc: Text; pos: number; source: "project" | "model"; project?: ProjectFiles };
+type Suggestion = { pos: number; text: string; source: "project" | "symbol" | "model" } | null;
+type EditorSnapshot = TabContext & { doc: Text; pos: number; source: "project" | "symbol" | "model"; project?: ProjectFiles };
 
 const setSuggestion = StateEffect.define<Suggestion>();
 
 class GhostText extends WidgetType {
-  constructor(readonly text: string, readonly source: "project" | "model") {
+  constructor(readonly text: string, readonly source: "project" | "symbol" | "model") {
     super();
   }
   eq(other: GhostText) {
@@ -46,6 +48,7 @@ class GhostText extends WidgetType {
     span.textContent = this.text;
     span.dataset.source = this.source;
     if (this.source === "project") span.title = "Workspace file suggestion (local)";
+    if (this.source === "symbol") span.title = "Identifier from this file (local)";
     return span;
   }
 }
@@ -88,6 +91,8 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
   const selectionRef = useRef<FocusedEdit | null>(null);
   const promptInput = useRef<HTMLInputElement>(null);
   const canNavigate = !readOnly && !!onNavigation && supportsSymbols(filePath);
+  const syntaxExtension = filePath.split(/[\\/]/).at(-1)?.match(/\.([cm]?[jt]s|[jt]sx)$/i)?.[1].toLowerCase();
+  const canCheckSyntax = !readOnly && !!syntaxExtension;
 
   function lookup(view: EditorView, kind: NavigationKind) {
     if (readOnly || !callbacks.current.onNavigation || !supportsSymbols(filePath)) return false;
@@ -174,6 +179,14 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
               }
             }
           }
+          if (supportsSymbols(filePath)) {
+            const tail = localIdentifierTail(syntaxTree(state), state.doc.length,
+              (from, to) => state.sliceDoc(from, to), line.from, pos);
+            if (tail !== null) {
+              this.queue.schedule({ doc: state.doc, pos, prefix: "", suffix: "", source: "symbol" }, tail);
+              return;
+            }
+          }
           if (pos !== line.to) {
             this.queue.cancel();
             return;
@@ -194,6 +207,22 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
         basicSetup,
         highlightExtension(),
         language.of(languageFor(filePath)),
+        ...(canCheckSyntax && syntaxExtension ? [
+          lintGutter(),
+          keymap.of(lintKeymap),
+          linter(async (view) => {
+            const doc = view.state.doc;
+            if (doc.length > 160 * 1024) return [];
+            try {
+              const problems = await api.fs.syntax(syntaxExtension, doc.toString());
+              return (problems ?? []).map(({ from, to, message, code }) => ({
+                from, to, severity: "error" as const, message, source: `Syntax TS${code}`,
+              }));
+            } catch {
+              return [];
+            }
+          }, { delay: 650 }),
+        ] : []),
         EditorState.readOnly.of(readOnly),
         Prec.highest(
           keymap.of([
@@ -309,6 +338,12 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     <div className="editor-host" ref={host}>
       {canNavigate ? (
         <div className="symbol-toolbar" aria-label="Code navigation">
+          {canCheckSyntax ? (
+            <button type="button" className="icon-button" title="Current file syntax problems (F8: next problem)"
+              aria-label="Show syntax problems" onClick={() => viewRef.current && openLintPanel(viewRef.current)}>
+              <ListChecks size={14} aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" className="icon-button" title="Go to definition (F12)"
             aria-label="Go to definition" onClick={() => viewRef.current && lookup(viewRef.current, "definition")}>
             <ArrowUpRight size={14} aria-hidden="true" />

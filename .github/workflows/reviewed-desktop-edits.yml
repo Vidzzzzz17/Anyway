@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
         working-directory: desktop
       - run: node --test desktop/tests/agent-changes.test.mjs
+      - run: node --test desktop/tests/syntax-diagnostics.test.mjs
+      - run: node --experimental-strip-types --test desktop/tests/local-identifier-tab.test.mjs
       - run: npm run typecheck
         working-directory: desktop
       - run: npm run build
