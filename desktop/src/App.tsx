@@ -639,7 +639,7 @@ export default function App() {
       const current = ++revision;
       void api.fs.listAll().then((paths) => {
         if (revision !== current) return;
-        const sorted = paths.toSorted();
+        const sorted = [...paths].sort();
         setProjectFiles((existing) => existing?.root === completionRoot &&
           sorted.length === existing.paths.length && sorted.every((path, index) => path === existing.paths[index])
           ? existing : { root: completionRoot, paths: sorted });

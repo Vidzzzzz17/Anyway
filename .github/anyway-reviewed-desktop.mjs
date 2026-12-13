@@ -286,6 +286,8 @@ try {
     await until(()=>val('/^ANYWAY_TERMINAL_OK\\r?$/m.test(document.querySelector(".terminal-output")?.textContent??"")'),'no actual output line');
   });
   await phase('Workspace import Tab renders immediately without sending context to the provider',async()=>{
+    await key('j','KeyJ',74,2); // Close the fixture's terminal.
+    await key('e','KeyE',69,10);
     await open('module-consumer.ts'); await editor();
     await val(`window.projectTabLatency = new Promise(resolve => {
       const start = performance.now();
