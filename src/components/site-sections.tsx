@@ -163,20 +163,20 @@ export function DownloadGuide({ page = false }: { page?: boolean } = {}) {
           </p>
         </div>
         <div className="dl-card">
-          <small>Windows x64 · Unsigned preview</small>
+          <small>Windows x64 · Unsigned preview 0.1.1</small>
           <h3>Anyway desktop</h3>
           <p className="download-copy">
             Open a local project folder in the native editor. AI features need a locally
             installed Ollama model or a supported provider key.
           </p>
           <Button asChild>
-            <a href="https://github.com/vidit5791/Anyway-/releases/download/windows-preview-0.1.0/Anyway-Setup-0.1.0-x64.exe">
+            <a href="https://github.com/vidit5791/Anyway-/releases/download/windows-preview-0.1.1/Anyway-Setup-0.1.1-x64.exe">
               Download Windows installer
             </a>
           </Button>
           <p className="placeholder-note">
             Windows may show a publisher or SmartScreen warning. Check the{" "}
-            <a href="https://github.com/vidit5791/Anyway-/releases/tag/windows-preview-0.1.0">
+            <a href="https://github.com/vidit5791/Anyway-/releases/tag/windows-preview-0.1.1">
               release notes and SHA-256 checksum
             </a>{" "}
             before installing.
