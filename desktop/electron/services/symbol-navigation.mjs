@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -136,9 +137,13 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
   const { root, realRoot } = workspace ?? {};
   const limits = { ...defaults, ...options };
   if (!root) throw new Error("Open a workspace folder to search symbols.");
-  const { symbol, activePath, buffer, line, column, kind } = request ?? {};
+  const { symbol, activePath, buffer, line, column, kind, newName, anchor } = request ?? {};
   const wantsRename = kind === "rename";
   const useCompiler = Number.isSafeInteger(line) && line > 0 && Number.isSafeInteger(column) && column > 0;
+  const applyingRename = wantsRename && newName !== undefined;
+  if (applyingRename && (typeof newName !== "string" || newName === symbol || newName.length > 100 ||
+      !identifier.test(newName) || typeof buffer === "string"))
+    throw new Error("Enter a different identifier and save before renaming.");
   const compilerFiles = new Map();
   let lexicalLimited = false;
   if (typeof symbol !== "string" || symbol.length > 100 || !identifier.test(symbol))
@@ -218,12 +223,25 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
     let handle;
     try {
       const rel = path.relative(root, dir);
-      if (!samePath(await fs.realpath(dir), path.join(realRoot, rel))) continue;
+      if (!samePath(await fs.realpath(dir), path.join(realRoot, rel))) {
+        if (applyingRename) result.limited = true;
+        continue;
+      }
       handle = await fs.opendir(dir);
-    } catch { continue; }
+    } catch {
+      if (applyingRename) result.limited = true;
+      continue;
+    }
     for await (const entry of handle) {
       if (stopped()) break;
       entries++;
+      if (applyingRename && (
+        /^(?:[jt]sconfig(?:\..*)?)\.json$/i.test(entry.name) ||
+        /\.(?:vue|svelte|astro|mdx|html)$/i.test(entry.name) ||
+        (!ignored.has(entry.name.toLowerCase()) && !entry.name.startsWith(".") && entry.isSymbolicLink()) ||
+        (entry.name.startsWith(".") && (!!flavor(entry.name) ||
+          (entry.isDirectory() && entry.name !== ".git" && entry.name !== ".github")))
+      )) result.limited = true;
       if (entry.name.startsWith(".") || ignored.has(entry.name.toLowerCase()) || entry.isSymbolicLink()) continue;
       const target = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -231,15 +249,24 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
         else result.limited = true;
       } else if (entry.isFile() && !samePath(target, overlay ?? "") && flavor(target)) {
         await scan(target);
-      }
+      } else if (applyingRename && /\.[cm]?[jt]sx?$/i.test(entry.name) &&
+          (!entry.isFile() || !flavor(target))) result.limited = true;
     }
   }
   if (!isCurrent()) throw new Error("Symbol search was superseded.");
   if (useCompiler && overlay && compilerFiles.size) {
     const active = relativeInside(root, overlay).split(path.sep).join("/");
+    if (wantsRename) {
+      const activeContent = compilerFiles.get(active)?.content;
+      const activeDigest = typeof activeContent === "string"
+        ? createHash("sha256").update(activeContent).digest("hex") : null;
+      if (applyingRename && (result.limited || activeDigest !== anchor))
+        throw new Error("Rename needs a complete plain JavaScript/TypeScript workspace without project configs, linked files, or unsaved changes. Reopen the source and try again.");
+      result.renameAnchor = activeDigest;
+    }
     const compiler = await runCompilerNavigation({
       files: [...compilerFiles.values()].map(({ relative, content }) => ({ relative, content })),
-      active, symbol, line, column, rename: wantsRename, cap: limits.matches,
+      active, symbol, line, column, rename: wantsRename, newName, cap: limits.matches,
     }, isCurrent);
     if (!isCurrent()) throw new Error("Symbol search was superseded.");
     if (compiler) {
@@ -247,6 +274,41 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
         const file = compilerFiles.get(location.relative);
         return file ? [{ ...location, path: file.path }] : [];
       });
+      if (applyingRename) {
+        if (compiler.renameReason || compiler.limited || !compiler.renameLocations.length)
+          throw new Error(compiler.renameReason || "Too many or incomplete rename locations.");
+        const grouped = new Map();
+        for (const site of compiler.renameLocations) {
+          const bucket = grouped.get(site.relative) ?? [];
+          bucket.push(site);
+          grouped.set(site.relative, bucket);
+        }
+        if (grouped.size > 6) throw new Error("This rename touches more than six files; no files were changed.");
+        const files = [];
+        for (const [relative, sites] of grouped) {
+          const source = compilerFiles.get(relative);
+          if (!source) throw new Error("The rename scope is incomplete.");
+          const starts = [0, ...Array.from(source.content.matchAll(/\r\n|[\r\n\u2028\u2029]/g),
+            (match) => match.index + match[0].length)];
+          const spans = sites.map((site) => ({ ...site, offset: starts[site.line - 1] + site.column - 1 }))
+            .sort((a, b) => b.offset - a.offset);
+          let content = source.content, boundary = content.length;
+          for (const site of spans) {
+            const end = site.offset + site.spelling.length;
+            if (!Number.isSafeInteger(site.offset) || site.offset < 0 || end > boundary ||
+                content.slice(site.offset, end) !== site.spelling)
+              throw new Error("The rename locations no longer match the source.");
+            content = content.slice(0, site.offset) + site.prefix + newName + site.suffix + content.slice(end);
+            boundary = site.offset;
+          }
+          files.push({ fileName: source.path, original: source.content, content });
+        }
+        const scope = createHash("sha256");
+        for (const relative of [...compilerFiles.keys()].sort()) {
+          scope.update(JSON.stringify([relative, compilerFiles.get(relative).content]));
+        }
+        return { files, scope: scope.digest("hex") };
+      }
       return {
         ...result, mode: "compiler", limited: result.limited || compiler.limited,
         definitions: withPaths(compiler.definitions), references: withPaths(compiler.references),
@@ -254,6 +316,7 @@ export async function searchSymbols(workspace, request, isCurrent = () => true, 
       };
     }
   }
+  if (applyingRename) throw new Error("The compiler could not verify this identifier throughout the workspace.");
   if (wantsRename) result.renameReason = "No local TypeScript binding found. Rename preview never uses name-only matches.";
   result.limited ||= lexicalLimited;
   return result;

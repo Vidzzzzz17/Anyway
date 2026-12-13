@@ -3,6 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
+import { createRenameReview } from "./services/rename-review.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
 import * as git from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
@@ -118,6 +119,9 @@ function registerIpc(win) {
     const id = ++symbolRequest;
     return searchSymbols(workspace, request, () => files.getNavigationWorkspace() === workspace && symbolRequest === id);
   });
+  const renameReview = createRenameReview(files.getNavigationWorkspace, files.applyReviewed);
+  handle("fs:renamePreview", (request) => renameReview.preview(request));
+  handle("fs:applyRename", (token) => renameReview.apply(token));
   handle("fs:readSymbolTarget", async (filePath) => {
     const workspace = files.getNavigationWorkspace();
     const snapshot = await readNavigationTarget(workspace, filePath);

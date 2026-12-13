@@ -116,6 +116,7 @@ export default function App() {
   const [symbolJump, setSymbolJump] = useState<(SymbolLocation & { symbol: string; id: number }) | undefined>();
   const [editorFocusRequest, setEditorFocusRequest] = useState(0);
   const symbolEpoch = useRef(0);
+  const renameOrigin = useRef<(SymbolPosition & { path: string }) | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
@@ -494,6 +495,7 @@ export default function App() {
     const id = ++symbolEpoch.current;
     setSymbolPanel({ kind, symbol, state: "loading" });
     const active = tabsRef.current.find((tab) => tab.path === activeRef.current);
+    renameOrigin.current = kind === "rename" && active ? { ...target, path: active.path } : null;
     try {
       const results = await api.fs.symbols({
         ...target, kind,
@@ -513,6 +515,42 @@ export default function App() {
       if (id === symbolEpoch.current) setSymbolPanel({ kind, symbol, state: "error", message: errorMessage(error) });
     }
   }, [jumpToSymbol, root]);
+
+  const reviewRename = async (newName: string) => {
+    const origin = renameOrigin.current;
+    const anchor = symbolPanel?.state === "ready" && symbolPanel.results.renameAnchor;
+    if (!origin || !anchor) return;
+    const clean = () => tabsRef.current.every((tab) => tab.content === tab.saved);
+    if (!clean()) {
+      setNotice("Save or discard all unsaved workspace edits before renaming.");
+      return;
+    }
+    if (proposal || agentPhase === "thinking" || proposalWriteInFlight.current) {
+      setNotice("Finish the current AI request or review before renaming.");
+      return;
+    }
+    const id = ++symbolEpoch.current;
+    const agentId = agentRequestId.current;
+    const workspace = rootRef.current;
+    setSymbolPanel({ kind: "rename", symbol: origin.symbol, state: "loading" });
+    try {
+      const { path: activePath, ...target } = origin;
+      const result = await api.fs.renamePreview({ ...target, activePath, newName, anchor });
+      if (symbolEpoch.current !== id || workspace !== rootRef.current) return;
+      if (!clean() || agentRequestId.current !== agentId) throw new Error("The editor changed. Restart Rename.");
+      setSymbolPanel(null);
+      setProposal(result);
+      setAgentPlan(result.plan);
+      setAgentSummary(result.summary);
+      setAgentError(null);
+      setAgentResult(null);
+      setAgentPhase("review");
+      setDiffState(proposalDiff(result.files[0]));
+    } catch (error) {
+      if (symbolEpoch.current === id)
+        setSymbolPanel({ kind: "rename", symbol: origin.symbol, state: "error", message: errorMessage(error) });
+    }
+  };
 
   const closeTab = useCallback((filePath: string) => {
     const current = tabsRef.current;
@@ -830,7 +868,11 @@ export default function App() {
     }));
     try {
       ensureNoUnsavedEdits(changes);
-      const { written, failure } = await api.fs.applyReviewed(changes);
+      if (proposal.renameToken && tabsRef.current.some((tab) => tab.content !== tab.saved))
+        throw new Error("Save or discard all unsaved workspace edits before applying a rename.");
+      const { written, failure } = proposal.renameToken
+        ? await api.fs.applyRename(proposal.renameToken)
+        : await api.fs.applyReviewed(changes);
       if (rootRef.current?.root !== currentRoot) return;
       if (written.length === 0) throw new Error(failure ?? "No reviewed changes were applied.");
       setTabs((prev) => {
@@ -1151,6 +1193,14 @@ export default function App() {
   const diffActions =
     diffState?.kind === "proposal" ? (
       <>
+        {proposal?.renameToken && proposal.files.length > 1 ? (
+          <select aria-label="Review affected file" value={diffState.filePath}
+            onChange={(event) => openProposalDiff(event.target.value)}>
+            {proposal.files.map((file) => <option key={file.fileName} value={file.fileName}>
+              {file.fileName.slice((root?.root.length ?? 0) + 1)}
+            </option>)}
+          </select>
+        ) : null}
         <button type="button" className="primary-button" onClick={() => void acceptProposal()}>
           {proposal && proposal.files.length > 1 ? "Accept all" : "Accept"}
         </button>
@@ -1360,7 +1410,7 @@ export default function App() {
                     <>
                       <button type="button" className="undo-chip" onClick={() => void undoAccepted()}>
                         <Undo2 size={11} />
-                        Undo AI edit
+                        Undo last change
                       </button>
                       <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen(true)} disabled={terminalRunning}>
                         Review test…
@@ -1425,6 +1475,7 @@ export default function App() {
                 )}
                 {!diffState && symbolPanel ? (
                   <SymbolNavigation panel={symbolPanel} onClose={dismissSymbols}
+                    onRenameReview={(name) => void reviewRename(name)}
                     onChoose={(location) => void jumpToSymbol(location, symbolPanel.symbol)}
                     onSwitch={() => {
                       if (symbolPanel.state === "ready") setSymbolPanel({ ...symbolPanel,

@@ -31,7 +31,7 @@ export type Proposal = {
   model: string;
 };
 
-export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[] };
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
 
 export type SymbolLocation = {
   path: string;
@@ -52,6 +52,7 @@ export type SymbolLookup = {
   mode: "compiler" | "name";
   renameLocations: SymbolLocation[];
   renameReason: string;
+  renameAnchor?: string | null;
 };
 export type SymbolPosition = { symbol: string; line: number; column: number };
 export type NavigationKind = "definition" | "reference" | "rename";
@@ -155,6 +156,12 @@ export type AnywayApi = {
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
+    renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
+      Promise<ReviewedProposal>;
+    applyRename: (token: string) => Promise<{
+      written: { path: string; after: ReviewSnapshot }[];
+      failure: string | null;
+    }>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
     onChanged: (callback: () => void) => Unsubscribe;
