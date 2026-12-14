@@ -1055,6 +1055,7 @@ export default function App() {
           : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}. Review the editor, then commit when ready.`,
       );
       if (failure) setNotice(failure);
+      setSearchRefresh((value) => value + 1);
       void refreshGit();
     } catch (error) {
       setNotice(errorMessage(error));
@@ -1088,6 +1089,7 @@ export default function App() {
       setLastApplied(remaining.length ? remaining : null);
       setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
       if (failure) setNotice(failure);
+      setSearchRefresh((value) => value + 1);
       void refreshGit();
     } catch (error) {
       setNotice(errorMessage(error));

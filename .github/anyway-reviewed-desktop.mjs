@@ -531,6 +531,7 @@ try {
     await fresh(a,needle); await fresh(b,needle);
     await click('.diff-actions button','Accept all');
     await fresh(a,'NewMarker_143'); await fresh(b,'NewMarker_143');
+    await until(()=>val('document.querySelector(".search-meta")?.textContent.trim() === "0 matches"'),'search did not refresh after Replace');
     await until(()=>has('.undo-chip'),'replace undo missing');
     await click('.undo-chip');
     await fresh(a,needle); await fresh(b,needle);
