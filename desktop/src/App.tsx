@@ -30,6 +30,8 @@ import { NewEntryDialog } from "./components/NewEntryDialog";
 import { ProjectDebugDialog } from "./components/ProjectDebugDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
+import { WorkspacePalette, type PaletteMode } from "./components/WorkspacePalette";
+import type { WorkspaceCommand } from "./workspace-commands";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar, type SidebarView } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -120,6 +122,12 @@ export default function App() {
   const symbolEpoch = useRef(0);
   const renameOrigin = useRef<(SymbolPosition & { path: string }) | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
+  const [revealLine, setRevealLine] = useState<{ path: string; line: number; column: number }>();
+  const [wordWrap, setWordWrap] = useState(() => {
+    try { return localStorage.getItem("anyway.editor.wordWrap") === "true"; }
+    catch { return false; }
+  });
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -992,6 +1000,19 @@ export default function App() {
     document.execCommand("selectAll");
   }, []);
 
+
+  const openPalette = (mode: PaletteMode) => {
+    setSettingsOpen(false);
+    setQuickOpen(false);
+    setPalette(mode);
+  };
+
+  const toggleWordWrap = () => setWordWrap((current) => !current);
+  useEffect(() => {
+    try { localStorage.setItem("anyway.editor.wordWrap", String(wordWrap)); }
+    catch { /* The preference remains usable for this window. */ }
+  }, [wordWrap]);
+
   const menus: Menu[] = [
     {
       label: "File",
@@ -1032,6 +1053,8 @@ export default function App() {
       label: "View",
       items: [
         { label: "New Chat", shortcut: "Ctrl+N", onSelect: newChat },
+        { label: "Command Palette…", shortcut: "Ctrl+Shift+P", onSelect: () => openPalette("commands") },
+        { label: "Toggle Word Wrap", shortcut: "Alt+Z", onSelect: toggleWordWrap },
         { label: "Toggle Sidebar", shortcut: "Ctrl+B", onSelect: () => setSidebarCollapsed((prev) => !prev) },
         { label: "Toggle Terminal", shortcut: "Ctrl+J", onSelect: () => setTerminalOpen((prev) => !prev) },
         { label: "", separator: true },
@@ -1043,6 +1066,7 @@ export default function App() {
       label: "Go",
       items: [
         { label: "Go to File…", shortcut: "Ctrl+P", disabled: !root, onSelect: () => void openQuickOpen() },
+        { label: "Go to Line/Column…", shortcut: "Ctrl+G", disabled: !active || !!diffState, onSelect: () => openPalette("line") },
         { label: "Agent Chat", onSelect: () => setSurface("chat") },
         { label: "Explorer", shortcut: "Ctrl+Shift+E", onSelect: () => { setView("files"); setSidebarCollapsed(false); } },
         { label: "Search", shortcut: "Ctrl+Shift+F", onSelect: () => { setView("search"); setSidebarCollapsed(false); } },
@@ -1116,20 +1140,49 @@ export default function App() {
     },
   ];
 
+  const paletteLabels: Record<string, Record<string, string>> = {
+    File: { "Open Folder…": "workspace project", "Save": "write file", "Settings…": "preferences" },
+    View: { "Toggle Word Wrap": "wrap lines", "Toggle Sidebar": "panel", "Toggle Terminal": "console" },
+    Go: { "Go to File…": "quick open", "Go to Line/Column…": "jump line column", "Agent Chat": "assistant", "Explorer": "files", "Search": "find in files", "Source Control": "git changes" },
+    Run: { "Review project test…": "npm test", "Review project typecheck…": "tsc compiler errors", "Debug saved JavaScript file…": "node breakpoint" },
+    Terminal: { "Clear Terminal": "console output" },
+  };
+  const commands: WorkspaceCommand[] = menus.flatMap(({ label: group, items }) => items.flatMap((item) => {
+    const aliases = paletteLabels[group]?.[item.label];
+    if (typeof aliases !== "string" || !item.onSelect) return [];
+    return [{ id: `${group}-${item.label.toLowerCase().replace(/[^a-z]+/g, "-")}`, group,
+      name: item.label, shortcut: item.shortcut, disabled: item.disabled, aliases, run: item.onSelect }];
+  }));
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (projectTestOpen) return;
+      if (projectTestOpen || debugFile || newEntry || palette || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      const mod = event.ctrlKey || event.metaKey;
+      if (!event.altKey && mod && event.shiftKey && key === "p") {
+        event.preventDefault();
+        if (!event.repeat) openPalette("commands");
+        return;
+      }
+      if (!event.altKey && mod && !event.shiftKey && key === "g" && activeRef.current && !diffState && !settingsOpen) {
+        event.preventDefault();
+        if (!event.repeat) openPalette("line");
+        return;
+      }
+      if (event.altKey && !mod && !event.shiftKey && key === "z" && !settingsOpen) {
+        event.preventDefault();
+        if (!event.repeat) toggleWordWrap();
+        return;
+      }
       if (event.key === "Escape" && settingsOpen) {
         setSettingsOpen(false);
         return;
       }
-      const mod = event.ctrlKey || event.metaKey;
-      if (!mod) return;
+      if (!mod || event.altKey) return;
       const target = event.target;
       const inTextInput =
         target instanceof HTMLElement &&
         (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-      const key = event.key.toLowerCase();
 
       if (key === "n" && !event.shiftKey) {
         event.preventDefault();
@@ -1441,6 +1494,8 @@ export default function App() {
                     value={active.content}
                     projectFiles={projectFiles?.root === completionRoot ? projectFiles : undefined}
                     jump={symbolJump?.path === active.path ? symbolJump : undefined}
+                    revealLine={revealLine?.path === active.path ? revealLine : undefined}
+                    wordWrap={wordWrap}
                     focusRequest={editorFocusRequest}
                     onStaleNavigation={() => setNotice("The symbol moved. Run code navigation again.")}
                     onNavigation={root ? (kind, symbol) => void navigateSymbol(kind, symbol) : undefined}
@@ -1530,8 +1585,17 @@ export default function App() {
         onOpenChat={() => setSurface("chat")}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onGoToLine={active && !diffState ? () => openPalette("line") : undefined}
       />
 
+      {palette ? (
+        <WorkspacePalette key={palette} mode={palette} commands={commands} documentText={active?.content ?? ""}
+          onClose={() => setPalette(null)} onLine={(line, column) => {
+            if (!active || diffState) return;
+            setSurface("editor");
+            setRevealLine({ path: active.path, line, column });
+          }} />
+      ) : null}
       <QuickOpen
         open={quickOpen}
         files={allFiles}

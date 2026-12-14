@@ -10,6 +10,7 @@ type Props = {
   modelName: string | null;
   providerReady: boolean;
   version: string | null;
+  onGoToLine?: () => void;
   onOpenGit: () => void;
   onOpenChat: () => void;
   onToggleTerminal: () => void;
@@ -45,9 +46,12 @@ export function StatusBar(props: Props) {
         <button type="button" className="status-item" title="Toggle terminal (Ctrl+J)" onClick={props.onToggleTerminal}>
           <TerminalSquare size={12} />
         </button>
-        <span className="status-item">
-          Ln {props.line}, Col {props.column}
-        </span>
+        {props.onGoToLine ? (
+          <button type="button" className="status-item" title="Go to Line/Column (Ctrl+G)"
+            aria-label={`Go to line or column, currently line ${props.line}, column ${props.column}`} onClick={props.onGoToLine}>
+            Ln {props.line}, Col {props.column}
+          </button>
+        ) : <span className="status-item">Ln {props.line}, Col {props.column}</span>}
         <span className="status-item">Spaces: 2</span>
         <span className="status-item">UTF-8</span>
         <span className="status-item">LF</span>
