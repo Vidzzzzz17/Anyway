@@ -86,7 +86,7 @@ jobs:
             version = '0.1.6'
             source_commit = $env:GITHUB_SHA
             desktop_tree = (git rev-parse HEAD:desktop)
-            reviewed_parent = (git rev-parse HEAD^)
+            reviewed_parent = '7fd2670532c3b93a752f8275f47c7f87be33bfe8'
             workflow_run = $env:GITHUB_RUN_ID
             signature = 'unsigned'
             sha256 = $after
