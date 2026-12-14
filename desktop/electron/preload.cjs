@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld("anyway", {
     applyReviewed: (changes) => invoke("fs:applyReviewed", changes),
     create: (parent, name, type) => invoke("fs:create", parent, name, type),
     search: (query) => invoke("fs:search", query),
+    outline: (extension, buffer) => invoke("fs:outline", extension, buffer),
     syntax: (extension, buffer) => invoke("fs:syntax", extension, buffer),
     symbols: (request) => invoke("fs:symbols", request),
     renamePreview: (request) => invoke("fs:renamePreview", request),

@@ -1,13 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Command, CornerDownLeft, Hash } from "lucide-react";
-import { lineTarget, rankCommands, type WorkspaceCommand } from "../workspace-commands";
+import { Command, CornerDownLeft, Hash, ListTree } from "lucide-react";
+import { api, type FileOutline } from "../bridge";
+import { lineTarget, outlineExtension, rankCommands, type WorkspaceCommand } from "../workspace-commands";
 
-export type PaletteMode = "commands" | "line";
+export type PaletteMode = "commands" | "line" | "symbols";
 
-export function WorkspacePalette({ mode, commands, documentText, onClose, onLine }: {
+export function WorkspacePalette({ mode, commands, documentText, filePath, onClose, onLine }: {
   mode: PaletteMode;
   commands: readonly WorkspaceCommand[];
   documentText: string;
+  filePath?: string;
   onClose: () => void;
   onLine: (line: number, column: number) => void;
 }) {
@@ -18,10 +20,26 @@ export function WorkspacePalette({ mode, commands, documentText, onClose, onLine
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState(0);
   const isLine = mode === "line";
-  const results = isLine ? [] : rankCommands(commands, query);
+  const isOutline = mode === "symbols";
+  const [outlineState, setOutline] = useState<{ text: string; extension: string; value: FileOutline | null }>();
+  const extension = filePath ? outlineExtension(filePath) : undefined;
+  const outline = outlineState?.text === documentText && outlineState.extension === extension ? outlineState.value : undefined;
+  useEffect(() => {
+    if (!isOutline || !extension) return;
+    let current = true;
+    const resolve = (value: FileOutline | null) => { if (current) setOutline({ text: documentText, extension, value }); };
+    void api.fs.outline(extension, documentText).then(resolve).catch(() => resolve(null));
+    return () => { current = false; };
+  }, [isOutline, extension, documentText]);
+  const items = isOutline ? (outline?.symbols ?? []).map((symbol, i) => ({
+    id: `symbol-${i}`, name: symbol.name, group: symbol.kind,
+    shortcut: `Ln ${symbol.line}`, run: () => onLine(symbol.line, symbol.column),
+  })) : commands;
+  const results = isLine ? [] : rankCommands(items, query);
   const selected = Math.min(position, Math.max(0, results.length - 1));
   const target = isLine ? lineTarget(documentText, query) : null;
-  const heading = isLine ? "Go to Line/Column" : "Command Palette";
+  const heading = isLine ? "Go to Line/Column" : isOutline ? "Go to Symbol in File" : "Command Palette";
+  const searchLabel = isOutline ? "Search file symbols" : "Search commands";
 
   useEffect(() => {
     const node = dialog.current;
@@ -45,10 +63,10 @@ export function WorkspacePalette({ mode, commands, documentText, onClose, onLine
       onClick={(event) => { if (event.target === dialog.current) finish(); }}
       onCancel={(event) => { event.preventDefault(); finish(); }}>
       <div className="quick-input">
-        {isLine ? <Hash size={15} aria-hidden="true" /> : <Command size={15} aria-hidden="true" />}
+        {isLine ? <Hash size={15} aria-hidden="true" /> : isOutline ? <ListTree size={15} aria-hidden="true" /> : <Command size={15} aria-hidden="true" />}
         <input ref={input} value={query} maxLength={isLine ? 17 : 120}
-          aria-label={isLine ? "Line or line:column" : "Search commands"}
-          placeholder={isLine ? "Line or line:column (e.g. 24:8)" : "Search commands…"}
+          aria-label={isLine ? "Line or line:column" : searchLabel}
+          placeholder={isLine ? "Line or line:column (e.g. 24:8)" : searchLabel + "…"}
           role={isLine ? undefined : "combobox"}
           aria-controls={isLine ? undefined : id}
           aria-autocomplete={isLine ? undefined : "list"}
@@ -77,7 +95,7 @@ export function WorkspacePalette({ mode, commands, documentText, onClose, onLine
           </button>
         </div>
       ) : (
-        <div className="quick-list" role="listbox" aria-label="Matching commands" ref={list} id={id}>
+        <div className="quick-list" role="listbox" aria-label={isOutline ? "Matching file symbols" : "Matching commands"} ref={list} id={id}>
           {results.map((command, index) => (
             <button type="button" role="option" key={command.id} id={`${id}-${command.id}`} tabIndex={-1}
               aria-selected={index === selected} className={`quick-row${index === selected ? " is-active" : ""}`}
@@ -88,7 +106,11 @@ export function WorkspacePalette({ mode, commands, documentText, onClose, onLine
               {command.shortcut && <kbd>{command.shortcut}</kbd>}
             </button>
           ))}
-          {!results.length && <div className="quick-empty" role="status">No matching commands.</div>}
+          {isOutline && outline?.limited && <div className="quick-empty" role="status">Showing the first 250 entries in this file.</div>}
+          {!results.length && <div className="quick-empty" role="status">{!isOutline ? "No matching commands."
+            : outline === undefined ? "Reading the current file…"
+            : !outline ? "Outline unavailable for this file."
+            : query ? "No matching symbols." : "No named symbols found in this file."}</div>}
         </div>
       )}
     </dialog>

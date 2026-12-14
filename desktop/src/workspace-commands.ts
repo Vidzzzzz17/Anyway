@@ -1,3 +1,7 @@
+export function outlineExtension(path: string): string | undefined {
+  return path.match(/\.([cm]?[jt]s|[jt]sx|md|markdown)$/i)?.[1].toLowerCase();
+}
+
 export type WorkspaceCommand = {
   id: string;
   name: string;

@@ -282,6 +282,7 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     });
     const view = new EditorView({ state, parent: host.current });
     viewRef.current = view;
+    callbacks.current.onCursor?.(1, 1);
     view.focus();
     return () => {
       view.destroy();
@@ -338,10 +339,9 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || !revealLine || revealLine.line > view.state.doc.lines) return;
-    const line = view.state.doc.line(revealLine.line);
-    const offset = line.from + revealLine.column - 1;
-    if (offset > line.to) return;
+    if (!view || !revealLine) return;
+    const line = view.state.doc.line(Math.min(revealLine.line, view.state.doc.lines));
+    const offset = Math.min(line.to, line.from + revealLine.column - 1);
     view.focus();
     view.dispatch({ selection: { anchor: offset }, effects: EditorView.scrollIntoView(offset, { y: "center" }) });
   }, [revealLine]);

@@ -48,6 +48,10 @@ execFileSync('git', ['init','-q'], {cwd:project});
 writeFileSync(file('syntax.ts'), '// First line\nexport const start: number = 2;');
 const paletteSource = 'export const first = 1;\nexport const second = 2;\n// ' + 'unbroken text '.repeat(35);
 writeFileSync(file('palette-fixture.ts'), paletteSource);
+const outlineSource = 'export const start = 0;\n\nexport class Maker {\n  run() { return 1; }\n}';
+writeFileSync(file('outline-fixture.ts'), outlineSource);
+writeFileSync(file('outline-source.ts'), 'export function historyProbe() { return 42; }');
+writeFileSync(file('outline-usage.ts'), 'import { historyProbe } from "./outline-source";\nhistoryProbe();');
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
 
@@ -169,6 +173,38 @@ try {
     assert.equal(readFileSync(file('palette-fixture.ts'),'utf8'),paletteSource);
     console.log('PASS installed command palette, word wrap, and exact line:column navigation');
   }
+  {
+    await open('outline-fixture.ts'); await editor();
+    await key('End','End',35,2);
+    await cmd('Input.insertText',{text:'\n\nexport function unsavedPick() { return 2; }'});
+    await key('Home','Home',36,2);
+    await key('O','KeyO',79,10);
+    await until(()=>val('document.querySelector(".workspace-palette[open]")?.textContent.includes("Maker.run")'),'installed outline did not list class members');
+    await cmd('Input.insertText',{text:'unsavedpick'});
+    await until(()=>val('document.querySelector(".workspace-palette [aria-selected=true]")?.textContent.includes("unsavedPick")'),'outline did not use the unsaved source');
+    await key('Enter','Enter',13);
+    const position = (line,col) => val('document.querySelector(".statusbar")?.textContent.includes('+JSON.stringify('Ln '+line+', Col '+col)+')');
+    await until(()=>position(7,17),'jump missed the unsaved function');
+    await key('ArrowLeft','ArrowLeft',37,1);
+    await until(()=>position(1,1),'Alt+Left did not return to the original position');
+    await key('ArrowRight','ArrowRight',39,1);
+    await until(()=>position(7,17),'Alt+Right did not return to the found symbol');
+    assert.equal(readFileSync(file('outline-fixture.ts'),'utf8'),outlineSource);
+    await key('a','KeyA',65,2); await cmd('Input.insertText',{text:outlineSource});
+
+    const activeTab = name => val('document.querySelector(".tab.is-active")?.textContent.includes('+JSON.stringify(name)+')');
+    await open('outline-usage.ts'); await editor();
+    await key('g','KeyG',71,2); await cmd('Input.insertText',{text:'2:1'}); await key('Enter','Enter',13);
+    await until(()=>position(2,1),'history fixture did not select the usage');
+    await key('F12','F12',123);
+    await until(()=>activeTab('outline-source.ts'),'F12 did not open the relative definition');
+    await key('ArrowLeft','ArrowLeft',37,1);
+    await until(async()=>await activeTab('outline-usage.ts') && await position(2,1),'history did not restore the previous file and position');
+    await key('ArrowRight','ArrowRight',39,1);
+    await until(()=>activeTab('outline-source.ts'),'history did not restore the forward file');
+    console.log('PASS installed outline sees unsaved symbols and history restores positions across files');
+  }
+
 
   {
     await open('syntax.ts'); await editor();

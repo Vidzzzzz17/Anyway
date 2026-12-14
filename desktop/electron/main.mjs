@@ -118,6 +118,17 @@ function registerIpc(win) {
   handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:search", (query) => files.search(query));
+  let outlineRequest = 0;
+  handle("fs:outline", (extension, buffer, event) => {
+    const sender = event.sender;
+    if (sender !== win.webContents ||
+        typeof extension !== "string" || !/^(?:[cm]?[jt]s|[jt]sx|md|markdown)$/.test(extension) ||
+        typeof buffer !== "string" || buffer.length > 160 * 1024 ||
+        Buffer.byteLength(buffer) > 160 * 1024) return null;
+    const id = ++outlineRequest;
+    return runCompilerNavigation({ mode: "outline", extension, buffer },
+      () => !sender.isDestroyed() && outlineRequest === id);
+  });
   let syntaxRequest = 0;
   handle("fs:syntax", (extension, buffer, event) => {
     if (event.sender !== win.webContents ||

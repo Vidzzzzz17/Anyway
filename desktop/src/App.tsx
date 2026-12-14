@@ -31,7 +31,8 @@ import { ProjectDebugDialog } from "./components/ProjectDebugDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { WorkspacePalette, type PaletteMode } from "./components/WorkspacePalette";
-import type { WorkspaceCommand } from "./workspace-commands";
+import { outlineExtension, type WorkspaceCommand } from "./workspace-commands";
+import { emptyHistory, moveInHistory, recordJump, type EditorLocation, type JumpHistory, type MoveDirection } from "./navigation-history";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar, type SidebarView } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -116,6 +117,10 @@ export default function App() {
   const [agentSteps, setAgentSteps] = useState<string[]>([]);
   const [lastRequest, setLastRequest] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const liveCursor = useRef({ path: "", line: 1, column: 1 });
+  const history = useRef<JumpHistory>(emptyHistory);
+  const [jumpHistory, setJumpHistory] = useState(emptyHistory);
+  const movingInHistory = useRef(false);
   const [symbolPanel, setSymbolPanel] = useState<SymbolPanel | null>(null);
   const [symbolJump, setSymbolJump] = useState<(SymbolLocation & { symbol: string; id: number }) | undefined>();
   const [editorFocusRequest, setEditorFocusRequest] = useState(0);
@@ -269,6 +274,9 @@ export default function App() {
       setSymbolPanel(null);
       setSymbolJump(undefined);
       setRevealLine(undefined);
+      setPalette(null);
+      history.current = emptyHistory;
+      setJumpHistory(emptyHistory);
       setDirs({});
       setExpanded(new Set([folder.root]));
       setTabs([]);
@@ -466,7 +474,9 @@ export default function App() {
         return true;
       }
       try {
+        const workspace = rootRef.current?.root;
         const file = navigationTarget ? await api.fs.readSymbolTarget(filePath) : await api.fs.read(filePath);
+        if (rootRef.current?.root !== workspace) return false;
         setTabs((prev) =>
           prev.some((tab) => tab.path === filePath)
             ? prev
@@ -489,14 +499,48 @@ export default function App() {
     setEditorFocusRequest((id) => id + 1);
   }, []);
 
+  const editorPoint = useCallback((): EditorLocation | undefined => {
+    const path = activeRef.current;
+    if (!path) return;
+    return liveCursor.current.path === path ? liveCursor.current : { path, line: 1, column: 1 };
+  }, []);
+
+  const rememberJump = useCallback((from: EditorLocation | undefined, to: EditorLocation) => {
+    history.current = recordJump(history.current, from, to);
+    setJumpHistory(history.current);
+  }, []);
+
   const jumpToSymbol = useCallback(async (location: SymbolLocation, symbol: string) => {
+    const from = editorPoint();
     const id = ++symbolEpoch.current;
     if (await openFile(location.path, true) && id === symbolEpoch.current) {
+      rememberJump(from, location);
       setSymbolPanel(null);
       setRevealLine(undefined);
       setSymbolJump({ ...location, id, symbol: location.spelling ?? symbol });
     }
-  }, [openFile]);
+  }, [editorPoint, openFile, rememberJump]);
+
+  const replayJump = useCallback(async (direction: MoveDirection) => {
+    if (movingInHistory.current || diffState) return;
+    const before = history.current;
+    const move = moveInHistory(before, direction, editorPoint());
+    if (!move) return;
+    const workspace = rootRef.current?.root;
+    movingInHistory.current = true;
+    try {
+      if (await openFile(move.target.path) && history.current === before && workspace === rootRef.current?.root) {
+        ++symbolEpoch.current;
+        history.current = move.next;
+        setJumpHistory(move.next);
+        setSymbolPanel(null);
+        setSymbolJump(undefined);
+        setRevealLine(move.target);
+      }
+    } finally {
+      movingInHistory.current = false;
+    }
+  }, [diffState, editorPoint, openFile]);
 
   const navigateSymbol = useCallback(async (kind: NavigationKind, target: SymbolPosition | null) => {
     if (!root || !target) {
@@ -1004,6 +1048,7 @@ export default function App() {
 
 
   const openPalette = (mode: PaletteMode) => {
+    if (mode === "symbols" && (!active || diffState || !outlineExtension(active.path))) return;
     setSettingsOpen(false);
     setQuickOpen(false);
     setPalette(mode);
@@ -1069,6 +1114,9 @@ export default function App() {
       items: [
         { label: "Go to File…", shortcut: "Ctrl+P", disabled: !root, onSelect: () => void openQuickOpen() },
         { label: "Go to Line/Column…", shortcut: "Ctrl+G", disabled: !active || !!diffState, onSelect: () => openPalette("line") },
+        { label: "Go to Symbol in File…", shortcut: "Ctrl+Shift+O", disabled: !active || !!diffState || !outlineExtension(active.path), onSelect: () => openPalette("symbols") },
+        { label: "Go Back", shortcut: "Alt+Left", disabled: !jumpHistory.back.length || !!diffState, onSelect: () => void replayJump("back") },
+        { label: "Go Forward", shortcut: "Alt+Right", disabled: !jumpHistory.forward.length || !!diffState, onSelect: () => void replayJump("forward") },
         { label: "Agent Chat", onSelect: () => setSurface("chat") },
         { label: "Explorer", shortcut: "Ctrl+Shift+E", onSelect: () => { setView("files"); setSidebarCollapsed(false); } },
         { label: "Search", shortcut: "Ctrl+Shift+F", onSelect: () => { setView("search"); setSidebarCollapsed(false); } },
@@ -1145,7 +1193,7 @@ export default function App() {
   const paletteLabels: Record<string, Record<string, string>> = {
     File: { "Open Folder…": "workspace project", "Save": "write file", "Settings…": "preferences" },
     View: { "Toggle Word Wrap": "wrap lines", "Toggle Sidebar": "panel", "Toggle Terminal": "console" },
-    Go: { "Go to File…": "quick open", "Go to Line/Column…": "jump line column", "Agent Chat": "assistant", "Explorer": "files", "Search": "find in files", "Source Control": "git changes" },
+    Go: { "Go to File…": "quick open", "Go to Symbol in File…": "outline functions classes headings", "Go Back": "jump history", "Go Forward": "jump history", "Go to Line/Column…": "jump line column", "Agent Chat": "assistant", "Explorer": "files", "Search": "find in files", "Source Control": "git changes" },
     Run: { "Review project test…": "npm test", "Review project typecheck…": "tsc compiler errors", "Debug saved JavaScript file…": "node breakpoint" },
     Terminal: { "Clear Terminal": "console output" },
   };
@@ -1164,6 +1212,11 @@ export default function App() {
       if (!event.altKey && mod && event.shiftKey && key === "p") {
         event.preventDefault();
         if (!event.repeat) openPalette("commands");
+        return;
+      }
+      if (!event.altKey && mod && event.shiftKey && key === "o" && active && !diffState && !settingsOpen && outlineExtension(active.path)) {
+        event.preventDefault();
+        if (!event.repeat) openPalette("symbols");
         return;
       }
       if (!event.altKey && mod && !event.shiftKey && key === "g" && activeRef.current && !diffState && !settingsOpen) {
@@ -1253,8 +1306,26 @@ export default function App() {
         setSidebarCollapsed(false);
       }
     };
+    // CodeMirror also binds Alt+Arrow for syntax motion. Take history commands
+    // before it moves the cursor so the original line and column are preserved.
+    const onHistoryKey = (event: KeyboardEvent) => {
+      if (projectTestOpen || debugFile || newEntry || palette || quickOpen || settingsOpen || diffState ||
+          event.isComposing || surface !== "editor" || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+          (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select")) return;
+      const direction = event.key === "ArrowLeft" ? "back" : "forward";
+      if (!moveInHistory(history.current, direction, editorPoint())) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) void replayJump(direction);
+    };
+    window.addEventListener("keydown", onHistoryKey, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onHistoryKey, true);
+      window.removeEventListener("keydown", onKey);
+    };
   });
 
   const diffActions =
@@ -1502,7 +1573,10 @@ export default function App() {
                     onStaleNavigation={() => setNotice("The symbol moved. Run code navigation again.")}
                     onNavigation={root ? (kind, symbol) => void navigateSymbol(kind, symbol) : undefined}
                     onChange={handleEditorChange}
-                    onCursor={(line, column) => setCursor({ line, column })}
+                    onCursor={(line, column) => {
+                      liveCursor.current = { path: active.path, line, column };
+                      setCursor({ line, column });
+                    }}
                     onInlineEdit={(request, selection) => {
                       setSurface("chat");
                       void submitAgent(request, selection);
@@ -1591,12 +1665,14 @@ export default function App() {
       />
 
       {palette ? (
-        <WorkspacePalette key={palette} mode={palette} commands={commands} documentText={active?.content ?? ""}
+        <WorkspacePalette key={palette} mode={palette} commands={commands} documentText={active?.content ?? ""} filePath={active?.path}
           onClose={() => setPalette(null)} onLine={(line, column) => {
             if (!active || diffState) return;
             setSurface("editor");
             setSymbolJump(undefined);
-            setRevealLine({ path: active.path, line, column });
+            const target = { path: active.path, line, column };
+            rememberJump(editorPoint(), target);
+            setRevealLine(target);
           }} />
       ) : null}
       <QuickOpen
