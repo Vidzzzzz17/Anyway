@@ -1219,12 +1219,6 @@ export default function App() {
         if (!event.repeat) openPalette("symbols");
         return;
       }
-      if (event.altKey && !mod && !event.shiftKey && !settingsOpen && surface === "editor" &&
-          !diffState && (key === "arrowleft" || key === "arrowright")) {
-        event.preventDefault();
-        if (!event.repeat) void replayJump(key === "arrowleft" ? "back" : "forward");
-        return;
-      }
       if (!event.altKey && mod && !event.shiftKey && key === "g" && activeRef.current && !diffState && !settingsOpen) {
         event.preventDefault();
         if (!event.repeat) openPalette("line");
@@ -1312,8 +1306,26 @@ export default function App() {
         setSidebarCollapsed(false);
       }
     };
+    // CodeMirror also binds Alt+Arrow for syntax motion. Take history commands
+    // before it moves the cursor so the original line and column are preserved.
+    const onHistoryKey = (event: KeyboardEvent) => {
+      if (projectTestOpen || debugFile || newEntry || palette || quickOpen || settingsOpen || diffState ||
+          event.isComposing || surface !== "editor" || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+          (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select")) return;
+      const direction = event.key === "ArrowLeft" ? "back" : "forward";
+      if (!moveInHistory(history.current, direction, editorPoint())) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) void replayJump(direction);
+    };
+    window.addEventListener("keydown", onHistoryKey, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onHistoryKey, true);
+      window.removeEventListener("keydown", onKey);
+    };
   });
 
   const diffActions =
