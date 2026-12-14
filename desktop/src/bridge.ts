@@ -33,6 +33,8 @@ export type Proposal = {
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
 
+export type OutlineSymbol = { name: string; kind: string; line: number; column: number };
+export type FileOutline = { symbols: OutlineSymbol[]; limited: boolean };
 export type SyntaxProblem = { from: number; to: number; code: number; message: string };
 
 export type SymbolLocation = {
@@ -168,6 +170,7 @@ export type AnywayApi = {
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
     search: (query: string) => Promise<SearchResult[]>;
+    outline: (extension: string, buffer: string) => Promise<FileOutline | null>;
     syntax: (extension: string, buffer: string) => Promise<SyntaxProblem[] | null>;
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
     renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
