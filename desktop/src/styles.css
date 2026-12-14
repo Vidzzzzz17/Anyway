@@ -3172,3 +3172,9 @@ button.status-item:hover {
   gap: 6px;
   margin-top: 6px;
 }
+
+.replace-panel { margin: 0 10px 8px; font-size: 11px; }
+.replace-panel summary { cursor: pointer; color: var(--text-dim); padding-block: 6px; }
+.replace-panel label { display: block; padding-block: 5px; }
+.replace-panel input { display: block; width: 100%; border: 1px solid var(--border); border-radius: 5px; background: transparent; padding: 6px; color: inherit; }
+.replace-panel .primary-button { width: 100%; margin-top: 6px; }

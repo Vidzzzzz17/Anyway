@@ -54,6 +54,8 @@ type Props = {
   onSearchOptions: (options: SearchOptions) => void;
   onSearchHit: (result: SearchResult) => void;
   searching: boolean;
+  onPreviewReplace: (replacement: string) => void;
+  replaceBusy: boolean;
   onClearSearch: () => void;
   git: GitStatus | null;
   commitMessage: string;
@@ -163,6 +165,7 @@ function GitRow({ file, staged, busy, onOpen, onStage }: {
 
 export function Sidebar(props: Props) {
   const [promo, setPromo] = useState(true);
+  const [replacement, setReplacement] = useState("");
   const changed = props.git?.files.length ?? 0;
   const staged = useMemo(() => props.git?.files.filter((file) => file.staged) ?? [], [props.git]);
   const unstaged = useMemo(() => props.git?.files.filter((file) => file.untracked || file.working !== " " || file.conflicted) ?? [], [props.git]);
@@ -335,6 +338,15 @@ export function Sidebar(props: Props) {
               aria-pressed={props.searchOptions.wholeWord}
               onClick={() => props.onSearchOptions({ ...props.searchOptions, wholeWord: !props.searchOptions.wholeWord })}>ab</button>
           </div>
+          <details className="replace-panel">
+            <summary>Replace in saved files</summary>
+            <label htmlFor="workspace-replacement">Replacement text</label>
+            <input id="workspace-replacement" value={replacement} maxLength={256}
+              placeholder="Leave empty to delete matches" onChange={(e) => setReplacement(e.target.value)} />
+            <button type="button" className="primary-button" disabled={props.replaceBusy || props.searching ||
+              props.searchResults.length === 0 || props.searchResults.length >= 150}
+              onClick={() => props.onPreviewReplace(replacement)}>Preview replacements</button>
+          </details>
           <div className="search-meta" role="status">
             {props.searching
               ? "Searching…"

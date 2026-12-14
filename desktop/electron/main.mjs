@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as files from "./services/files.mjs";
 import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
+import { createReplaceReview } from "./services/replace-review.mjs";
 import { createRenameReview } from "./services/rename-review.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
 import { createGitService } from "./services/git.mjs";
@@ -158,6 +159,9 @@ function registerIpc(win) {
   const renameReview = createRenameReview(files.getNavigationWorkspace, files.applyReviewed);
   handle("fs:renamePreview", (request) => renameReview.preview(request));
   handle("fs:applyRename", (token) => renameReview.apply(token));
+  const replaceReview = createReplaceReview(files.getNavigationWorkspace, files.search, files.applyReviewed);
+  handle("fs:replacePreview", (request) => replaceReview.preview(request));
+  handle("fs:applyReplace", (token) => replaceReview.apply(token));
   handle("fs:readSymbolTarget", async (filePath) => {
     const workspace = files.getNavigationWorkspace();
     const snapshot = await readNavigationTarget(workspace, filePath);

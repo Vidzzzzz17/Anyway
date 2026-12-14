@@ -515,6 +515,33 @@ try {
     assert.equal(readFileSync(file('leave out.txt'), 'utf8'), 'not for commit');
     assert(await has('.git-push-button'), 'GitHub push control not present');
   });
+  await phase('Workspace Replace previews before write, supports Undo and rejects stale files', async () => {
+    const a='replace-a.txt', b='replace-b.txt', needle='ReplaceMarker_143';
+    writeFileSync(file(a),needle); writeFileSync(file(b),needle);
+    await key('F','KeyF',70,10);
+    const input='input[aria-label="Find in Files"]';
+    await until(()=>has(input),'search panel did not open');
+    await set(input,needle);
+    await until(()=>val('document.querySelectorAll(".search-result").length === 2'),'expected two replacements');
+    await click('.replace-panel summary');
+    await set('#workspace-replacement','NewMarker_143');
+    const preview=()=>click('.replace-panel button','Preview replacements');
+    await preview();
+    await until(()=>has('select[aria-label="Review affected file"]'),'review file picker not shown');
+    await fresh(a,needle); await fresh(b,needle);
+    await click('.diff-actions button','Accept all');
+    await fresh(a,'NewMarker_143'); await fresh(b,'NewMarker_143');
+    await until(()=>has('.undo-chip'),'replace undo missing');
+    await click('.undo-chip');
+    await fresh(a,needle); await fresh(b,needle);
+    await until(()=>val('!document.querySelector(".replace-panel button")?.disabled && document.querySelectorAll(".search-result").length === 2'),'search did not refresh after Undo');
+    await preview();
+    await until(()=>has('select[aria-label="Review affected file"]'),'second review did not open');
+    writeFileSync(file(b),needle+' external edit');
+    await click('.diff-actions button','Accept all');
+    await until(()=>val('document.body.textContent.includes("Matches or files changed")'),'stale review was not refused');
+    await fresh(a,needle); await fresh(b,needle+' external edit');
+  });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==17)process.exitCode=1;
+  if(checks.length!==18)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
