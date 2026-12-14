@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld("anyway", {
     syntax: (extension, buffer) => invoke("fs:syntax", extension, buffer),
     symbols: (request) => invoke("fs:symbols", request),
     renamePreview: (request) => invoke("fs:renamePreview", request),
+    replacePreview: (request) => invoke("fs:replacePreview", request),
+    applyReplace: (token) => invoke("fs:applyReplace", token),
     applyRename: (token) => invoke("fs:applyRename", token),
     readSymbolTarget: (filePath) => invoke("fs:readSymbolTarget", filePath),
     rank: (query, limit) => invoke("fs:rank", query, limit),

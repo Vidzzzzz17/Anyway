@@ -33,7 +33,7 @@ export type Proposal = {
   model: string;
 };
 
-export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string; replaceToken?: string };
 
 export type OutlineSymbol = { name: string; kind: string; line: number; column: number };
 export type FileOutline = { symbols: OutlineSymbol[]; limited: boolean };
@@ -179,6 +179,8 @@ export type AnywayApi = {
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
     renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
       Promise<ReviewedProposal>;
+    replacePreview: (request: { query: string; replacement: string; options: SearchOptions }) => Promise<ReviewedProposal>;
+    applyReplace: (token: string) => Promise<{ written: { path: string; after: ReviewSnapshot }[]; failure: string | null }>;
     applyRename: (token: string) => Promise<{
       written: { path: string; after: ReviewSnapshot }[];
       failure: string | null;
