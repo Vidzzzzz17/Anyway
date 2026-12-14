@@ -1,0 +1,103 @@
+name: Anyway Windows 0.1.6 candidate
+on:
+  push:
+    branches: [release/prepare-anyway-windows-0.1.6]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - name: Run all desktop unit tests
+        shell: pwsh
+        run: |
+          $tests = @(Get-ChildItem -LiteralPath desktop/tests -Filter '*.test.mjs' | ForEach-Object { $_.FullName })
+          if ($tests.Count -lt 8) { throw 'Desktop test files are missing' }
+          node --experimental-strip-types --test @tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+      - run: npx electron-builder --win nsis --publish never
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install the candidate and verify the reviewed workflows
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.6-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $before = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $dest = Join-Path $env:RUNNER_TEMP 'Anyway016Install'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          $exe = Get-Item -LiteralPath (Join-Path $dest 'Anyway.exe')
+          if ($exe.VersionInfo.ProductVersion -notmatch '^0\.1\.6(?:\.0)?$') { throw 'Installed version is not 0.1.6' }
+
+          $output = Join-Path $env:RUNNER_TEMP 'anyway-016-reviewed.log'
+          node .github/anyway-reviewed-desktop.mjs $exe.FullName | Tee-Object -FilePath $output
+          if ($LASTEXITCODE -ne 0 -or (Get-Content $output -Raw) -notmatch 'PASS installed command palette, word wrap, and exact line:column navigation') { throw 'Installed workspace/editor regression failed' }
+          Start-Sleep -Seconds 1
+          node .github/anyway-local-debugger.mjs $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Node debugger suite failed' }
+
+          Start-Sleep -Seconds 1
+          $fixture = Join-Path $env:RUNNER_TEMP 'anyway-016-symbol-fixture'
+          $profile = Join-Path $env:RUNNER_TEMP 'anyway-016-symbol-profile'
+          New-Item -ItemType Directory -Path $fixture, $profile -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $fixture 'usage.ts') -Value @('fromApi();', "import { fromApi } from './source';") -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $fixture 'source.ts') -Value @('','', 'export function fromApi() { return 42; }') -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $fixture 'collision.ts') -Value 'export function fromApi() { return -1; }' -Encoding utf8
+          $fixtureBefore = @(Get-ChildItem -LiteralPath $fixture -File | Sort-Object Name | Get-FileHash | ForEach-Object Hash)
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_SMOKE_NAVIGATION = '1'
+          $env:ANYWAY_SMOKE_RENAME_APPLY = '1'
+          $env:ANYWAY_USER_DATA = $profile
+          $env:ANYWAY_SMOKE_FOLDER = $fixture
+          $out = Join-Path $profile 'stdout.log'
+          $err = Join-Path $profile 'stderr.log'
+          $app = Start-Process -FilePath $exe.FullName -RedirectStandardOutput $out -RedirectStandardError $err -WindowStyle Hidden -PassThru
+          if (-not $app.WaitForExit(80000)) {
+            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+            throw 'Installed nav/rename suite timed out'
+          }
+          Get-Content $out; Get-Content $err
+          if ($app.ExitCode -ne 0) { throw 'Installed navigation and rename suite failed' }
+          $fixtureAfter = @(Get-ChildItem -LiteralPath $fixture -File | Sort-Object Name | Get-FileHash | ForEach-Object Hash)
+          if (Compare-Object $fixtureBefore $fixtureAfter) { throw 'Workspace hashes did not match after Undo' }
+          $after = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($before -cne $after) { throw 'Installer bytes changed during verification' }
+          "$after  $($installer.Name)" | Set-Content -Encoding ascii 'desktop/release/SHA256SUMS.txt'
+          @{
+            artifact = $installer.Name
+            size_bytes = $installer.Length
+            version = '0.1.6'
+            source_commit = $env:GITHUB_SHA
+            desktop_tree = (git rev-parse HEAD:desktop)
+            reviewed_parent = (git rev-parse HEAD^)
+            workflow_run = $env:GITHUB_RUN_ID
+            signature = 'unsigned'
+            sha256 = $after
+          } | ConvertTo-Json -Compress | Set-Content -Encoding ascii 'desktop/release/BUILD-PROVENANCE.json'
+          Get-Content 'desktop/release/BUILD-PROVENANCE.json'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anyway-0.1.6-windows-candidate
+          retention-days: 7
+          path: |
+            desktop/release/Anyway-Setup-0.1.6-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+          if-no-files-found: error
