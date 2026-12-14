@@ -132,9 +132,13 @@ export function createGitService(getWorkspace, run = runGit) {
     const urls = (await git(["remote", "get-url", "--push", "--all", "origin"], context.root).catch(() => "")).trim();
     const url = urls.match(/^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]+$/)?.[0];
     if (!url || /\/(?:\.|\.\.)$/.test(url)) throw new Error("Push requires one HTTPS GitHub origin without embedded credentials. Use the terminal for other remotes.");
-    // Also verify an explicit URL isn't redirected by a Git insteadOf rule.
-    const effective = (await git(["-c", "remote.anyway-explicit.url=" + url, "remote", "get-url", "--push", "--all", "anyway-explicit"], context.root)).trim();
-    if (effective !== url) throw new Error("Git URL rewriting is configured. Use the terminal to verify the destination.");
+    // Git can apply url.*.insteadOf or pushInsteadOf to an explicit URL.
+    const rewrites = await git(["config", "--null", "--get-regexp", "^url\\..*\\.(insteadof|pushinsteadof)$"], context.root)
+      .catch((error) => { if (error.code === 1) return ""; throw error; });
+    if (rewrites.split("\0").filter(Boolean).some((rule) => {
+      const separator = rule.indexOf("\n");
+      return separator === -1 || url.startsWith(rule.slice(separator + 1));
+    })) throw new Error("Git URL rewriting is configured. Use the terminal to verify the destination.");
     assertRepoRoot(context);
     return { branch, sha, url };
   }

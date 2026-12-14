@@ -87,7 +87,7 @@ function transport(root, initialRemote = "https://github.com/fixture/demo.git") 
     if (args[0] === "symbolic-ref") return { stdout: branch + "\n" };
     if (args[0] === "rev-parse") return { stdout: sha + "\n" };
     if (args[0] === "remote") return { stdout: url + "\n" };
-    if (args.includes("get-url")) return { stdout: url + "\n" };
+    if (args[0] === "config") return { stdout: "" };
     if (args.includes("push")) sent.push(args);
     else assert.fail("Unexpected Git call: " + args.join(" "));
     return { stdout: "" };
@@ -120,4 +120,36 @@ test("stale push plans, embedded credentials, and multiple remotes never reach p
     await assert.rejects(service.push(async () => assert.fail("No approval for unsupported remote")), /requires one HTTPS/);
     assert.equal(sent.length, 0);
   }
+});
+
+test("actual Git accepts the pinned push refspec; a matching URL rewrite blocks before confirmation", async t => {
+  const { root, file } = await fixture(t);
+  const bare = file("target.git");
+  cli(root, "init", "--bare", "-q", bare);
+  await fs.writeFile(file("selected.txt"), "send this");
+  cli(root, "add", "selected.txt");
+  cli(root, "commit", "-qm", "fixture");
+  cli(root, "tag", "do-not-send");
+  await fs.writeFile(file("uncommitted.txt"), "never send this");
+  const sha = cli(root, "rev-parse", "HEAD").trim();
+  const canonical = "https://github.com/fixture/example";
+  cli(root, "remote", "add", "origin", canonical);
+  // Translate only the final push URL to a local bare repo; all Git plumbing is real.
+  const ws = { root };
+  const service = createGitService(() => ws, async (args, cwd, push) => {
+    try {
+      return { stdout: execFileSync("git", args.map(arg => push && arg === canonical ? bare : arg),
+        { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }) };
+    } catch (error) { if (error.status !== undefined) error.code = error.status; throw error; }
+  });
+  await service.push(async plan => {
+    assert.deepEqual(plan, { branch: "work", sha, url: canonical });
+    return true;
+  });
+  assert.equal(cli(bare, "rev-parse", "refs/heads/work").trim(), sha);
+  assert.equal(cli(bare, "ls-tree", "--name-only", "refs/heads/work").trim(), "selected.txt");
+  assert.equal(cli(bare, "tag"), "");
+  cli(root, "config", "remote.origin.pushurl", canonical);
+  cli(root, "config", "url.file:///wrong/.pushInsteadOf", "https://github.com/");
+  await assert.rejects(service.push(() => assert.fail("A rewrite must not ask for approval.")), /rewriting/);
 });
