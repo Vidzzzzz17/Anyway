@@ -350,11 +350,10 @@ function Index() {
               </article>
               <article>
                 <small>04</small>
-                <h3>Install, don’t download</h3>
+                <h3>Browser or desktop</h3>
                 <p>
-                  Anyway installs from Microsoft Edge as a browser-managed app on Windows. It opens
-                  straight into the editor — no standalone .exe, and native shells are still in
-                  development.
+                  Install the browser workspace from Microsoft Edge, or try the unsigned Windows
+                  x64 desktop preview from the download page.
                 </p>
               </article>
             </div>
@@ -362,7 +361,7 @@ function Index() {
               <span>No shell execution</span>
               <span>Session-only storage</span>
               <span>Accept or reject every diff</span>
-              <span>PWA install for Windows</span>
+              <span>Windows PWA and desktop preview</span>
               <span>macOS and Linux planned</span>
             </div>
           </div>

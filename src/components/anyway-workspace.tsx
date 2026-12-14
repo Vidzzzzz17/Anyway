@@ -1,3 +1,4 @@
+import { WorkspaceAccount } from "./github-account";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -323,6 +324,7 @@ export function AnywayWorkspace() {
           {project && <kbd>Ctrl P</kbd>}
         </button>
         <small>Preview</small>
+        <WorkspaceAccount projectOpen={Boolean(project)} />
         <IconButton label="New agent" onClick={newAgent}>
           <Plus />
         </IconButton>

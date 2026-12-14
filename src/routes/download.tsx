@@ -19,7 +19,7 @@ export const Route = createFileRoute("/download")({
   head: () =>
     pageHead(
       "Install Anyway on Windows",
-      "Install Anyway as a browser-managed app from Microsoft Edge. A standalone .exe is not published.",
+      "Download the unsigned Anyway Windows x64 desktop preview or install the browser workspace from Microsoft Edge.",
     ),
   component: DownloadRoute,
 });

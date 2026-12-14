@@ -97,7 +97,7 @@ export function publicSettings() {
       ? s.model
       : provider === "gateway"
         ? "openai/gpt-5.3-codex"
-        : "qwen2.5-coder:7b";
+        : "qwen2.5-coder:1.5b";
   return {
     apiKeySet: Boolean(s.apiKeyEnc),
     openrouterKeySet: Boolean(s.openrouterKeyEnc),

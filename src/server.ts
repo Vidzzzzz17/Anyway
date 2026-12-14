@@ -1,5 +1,6 @@
 import "./lib/error-capture";
 
+import { handleAccountAuth, type AuthEnv } from "./auth/github.server";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
@@ -47,6 +48,21 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const originEnv = typeof env === "object" && env !== null ? (env as AuthEnv) : {};
+      const processEnv = typeof process !== "undefined" ? process.env : {};
+      const auth = await handleAccountAuth(request, {
+        ANYWAY_AUTH_ORIGIN: originEnv.ANYWAY_AUTH_ORIGIN ?? processEnv["ANYWAY_AUTH_ORIGIN"],
+        ANYWAY_AUTH_SECRET: originEnv.ANYWAY_AUTH_SECRET ?? processEnv["ANYWAY_AUTH_SECRET"],
+        GITHUB_OAUTH_CLIENT_ID:
+          originEnv.GITHUB_OAUTH_CLIENT_ID ?? processEnv["GITHUB_OAUTH_CLIENT_ID"],
+        GITHUB_OAUTH_CLIENT_SECRET:
+          originEnv.GITHUB_OAUTH_CLIENT_SECRET ?? processEnv["GITHUB_OAUTH_CLIENT_SECRET"],
+        GOOGLE_OAUTH_CLIENT_ID:
+          originEnv.GOOGLE_OAUTH_CLIENT_ID ?? processEnv["GOOGLE_OAUTH_CLIENT_ID"],
+        GOOGLE_OAUTH_CLIENT_SECRET:
+          originEnv.GOOGLE_OAUTH_CLIENT_SECRET ?? processEnv["GOOGLE_OAUTH_CLIENT_SECRET"],
+      });
+      if (auth) return auth;
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

@@ -349,8 +349,12 @@ export function SettingsPage(props: Props) {
               {banner ? (
                 <div className="settings-banner">
                   <div>
-                    <strong>Free models are ready</strong>
-                    <p>Run models locally with Ollama or use OpenRouter's free catalog. Bring your own key only when you need it.</p>
+                    <strong>{props.catalog?.ollama.available ? "Free local models are ready" : "Connect a free model"}</strong>
+                    <p>
+                      {props.catalog?.ollama.available
+                        ? "Ollama is running. Pick an installed model, or use OpenRouter's free catalog with your own key."
+                        : "Start Ollama locally for keyless models, or add an OpenRouter key for free hosted models."}
+                    </p>
                   </div>
                   <div className="settings-banner-actions">
                     <button type="button" className="ghost-button" onClick={() => setSection("models")}>

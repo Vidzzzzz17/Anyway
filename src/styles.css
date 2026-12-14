@@ -15,7 +15,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--foreground);
   --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
+  --color-secondary-foreground: var(--secondary-foreground);
   --color-input: var(--border);
   --color-ring: var(--primary);
 }
@@ -30,7 +30,8 @@
   --border: oklch(0.89 0.015 90);
   --card: oklch(0.994 0.004 90);
   --accent: oklch(0.8 0.11 72);
-  --secondary: oklch(0.94 0.012 90);
+  --secondary: #2563eb;
+  --secondary-foreground: oklch(0.98 0.008 90);
   --olive: oklch(0.22 0.006 90);
   --cream: oklch(0.93 0.02 95);
   --ink: oklch(0.16 0.008 90);

@@ -20,7 +20,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import type { Entry, GitStatus, SearchResult } from "../bridge";
+import type { Entry, GitStatus, SearchOptions, SearchResult } from "../bridge";
 
 export type SidebarView = "files" | "search" | "git";
 
@@ -47,6 +47,9 @@ type Props = {
   searchQuery: string;
   onSearchQuery: (value: string) => void;
   searchResults: SearchResult[];
+  searchOptions: SearchOptions;
+  onSearchOptions: (options: SearchOptions) => void;
+  onSearchHit: (result: SearchResult) => void;
   searching: boolean;
   onClearSearch: () => void;
   git: GitStatus | null;
@@ -299,29 +302,44 @@ export function Sidebar(props: Props) {
             <input
               autoFocus
               value={props.searchQuery}
-              placeholder="Search files for text"
+              placeholder="Search saved files"
+              aria-label="Find in Files"
+              maxLength={256}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !props.searching && props.searchResults[0]) {
+                  event.preventDefault();
+                  props.onSearchHit(props.searchResults[0]);
+                }
+              }}
               onChange={(event) => props.onSearchQuery(event.target.value)}
             />
+            <button type="button" className="search-option" title="Match case" aria-label="Match case"
+              aria-pressed={props.searchOptions.matchCase}
+              onClick={() => props.onSearchOptions({ ...props.searchOptions, matchCase: !props.searchOptions.matchCase })}>Aa</button>
+            <button type="button" className="search-option is-word" title="Whole word" aria-label="Whole word"
+              aria-pressed={props.searchOptions.wholeWord}
+              onClick={() => props.onSearchOptions({ ...props.searchOptions, wholeWord: !props.searchOptions.wholeWord })}>ab</button>
           </div>
-          <div className="search-meta">
+          <div className="search-meta" role="status">
             {props.searching
               ? "Searching…"
               : props.searchQuery.trim().length < 2
                 ? "Type at least 2 characters."
-                : `${props.searchResults.length} result${props.searchResults.length === 1 ? "" : "s"}`}
+                : props.searchResults.length === 150 ? "Showing first 150 matches"
+                  : `${props.searchResults.length} match${props.searchResults.length === 1 ? "" : "es"}`}
           </div>
           <div className="search-results">
-            {props.searchResults.map((result, index) => (
+            {props.searchResults.map((result) => (
               <button
                 type="button"
                 className="search-result"
-                key={`${result.path}-${result.line}-${index}`}
-                onClick={() => props.onOpenFile(result.path)}
-                title={result.relative}
+                key={`${result.path}:${result.line}:${result.column}`}
+                onClick={() => props.onSearchHit(result)}
+                title={`${result.relative}:${result.line}:${result.column}`}
               >
                 <div className="search-result-file">{result.relative}</div>
                 <div className="search-result-line">{result.text.trim() || "(blank line)"}</div>
-                <div className="search-result-pos">Ln {result.line}</div>
+                <div className="search-result-pos">Ln {result.line}, Col {result.column}</div>
               </button>
             ))}
           </div>

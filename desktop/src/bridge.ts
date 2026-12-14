@@ -19,15 +19,57 @@ export type GitStatus = {
 
 export type FileRead = { content: string; mtimeMs: number };
 
+export type ProposedFile = { fileName: string; content: string };
+export type ReviewSnapshot = FileRead & { ctimeMs: number; dev: number; ino: number };
+export type ReviewedFile = ProposedFile & { before: ReviewSnapshot };
+export type ReviewedChange = { path: string; content: string; expected: ReviewSnapshot };
+
 export type Proposal = {
-  fileName: string;
   summary: string;
   plan: string[];
-  content: string;
+  files: ProposedFile[];
   model: string;
 };
 
-export type SearchResult = { path: string; relative: string; line: number; text: string };
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
+
+export type OutlineSymbol = { name: string; kind: string; line: number; column: number };
+export type FileOutline = { symbols: OutlineSymbol[]; limited: boolean };
+export type SyntaxProblem = { from: number; to: number; code: number; message: string };
+
+export type SymbolLocation = {
+  path: string;
+  relative: string;
+  line: number;
+  column: number;
+  text: string;
+  kind: "definition" | "reference" | "rename";
+  spelling?: string;
+  prefix?: string;
+  suffix?: string;
+};
+export type SymbolLookup = {
+  definitions: SymbolLocation[];
+  references: SymbolLocation[];
+  filesScanned: number;
+  limited: boolean;
+  mode: "compiler" | "name";
+  renameLocations: SymbolLocation[];
+  renameReason: string;
+  renameAnchor?: string | null;
+};
+export type SymbolPosition = { symbol: string; line: number; column: number };
+export type NavigationKind = "definition" | "reference" | "rename";
+export type SymbolRequest = { symbol: string; activePath?: string; buffer?: string;
+  line?: number; column?: number; kind?: NavigationKind; };
+
+export type SearchResult = { path: string; relative: string; line: number; column: number; match: string; text: string };
+export type SearchOptions = { matchCase: boolean; wholeWord: boolean };
+
+export type RankedFile = { path: string; relative: string; score: number };
+
+export type FocusedEdit = { filePath: string; from: number; to: number; document: string };
+export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
 export type AiProvider = "ollama" | "openrouter" | "gateway";
@@ -74,6 +116,32 @@ export type AppInfo = { version: string; platform: string; isPackaged: boolean }
 
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
+export type ProjectTestPreview = {
+  token: string;
+  workspace: string;
+  script: string;
+  command: string;
+  timeoutMs: number;
+};
+export type ProjectTestLocation = Omit<SymbolLocation, "kind">;
+export type ProjectTestResult = {
+  status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
+  exitCode: number | null;
+  output: string;
+  truncated: boolean;
+  locations: ProjectTestLocation[];
+};
+
+export type DebugAction = "continue" | "step-over" | "step-in" | "step-out";
+export type DebugPreview = { token: string; file: string; workspace: string; line: number };
+export type DebugFrame = { name: string; path: string | null; line: number; column: number };
+export type DebugState = {
+  id: string;
+  status: "starting" | "running" | "paused" | "stopping" | "finished" | "stopped" | "error";
+  frames: DebugFrame[];
+  output: string;
+  message: string | null;
+};
 
 type Unsubscribe = () => void;
 
@@ -97,8 +165,24 @@ export type AnywayApi = {
     listAll: () => Promise<string[]>;
     read: (filePath: string) => Promise<FileRead>;
     write: (filePath: string, content: string) => Promise<{ mtimeMs: number }>;
+    applyReviewed: (changes: ReviewedChange[]) => Promise<{
+      written: { path: string; after: ReviewSnapshot }[];
+      failure: string | null;
+    }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
-    search: (query: string) => Promise<SearchResult[]>;
+    readSearchTarget: (path: string) => Promise<{ content: string; mtimeMs: number }>;
+    search: (query: string, options: SearchOptions) => Promise<SearchResult[]>;
+    outline: (extension: string, buffer: string) => Promise<FileOutline | null>;
+    syntax: (extension: string, buffer: string) => Promise<SyntaxProblem[] | null>;
+    symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
+    renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
+      Promise<ReviewedProposal>;
+    applyRename: (token: string) => Promise<{
+      written: { path: string; after: ReviewSnapshot }[];
+      failure: string | null;
+    }>;
+    readSymbolTarget: (filePath: string) => Promise<FileRead>;
+    rank: (query: string, limit?: number) => Promise<RankedFile[]>;
     onChanged: (callback: () => void) => Unsubscribe;
   };
   git: {
@@ -113,6 +197,18 @@ export type AnywayApi = {
     onData: (callback: (data: TermData) => void) => Unsubscribe;
     onExit: (callback: (data: TermExit) => void) => Unsubscribe;
   };
+  debug: {
+    preview: (file: string, line: number) => Promise<DebugPreview>;
+    start: (token: string) => Promise<{ id: string }>;
+    step: (id: string, action: DebugAction) => Promise<void>;
+    stop: () => Promise<boolean>;
+    onState: (callback: (state: DebugState) => void) => Unsubscribe;
+  };
+  projectTest: {
+    preview: (kind?: "test" | "typecheck") => Promise<ProjectTestPreview>;
+    run: (approvalToken: string) => Promise<ProjectTestResult>;
+    cancel: () => Promise<boolean>;
+  };
   ai: {
     propose: (payload: {
       request: string;
@@ -122,6 +218,18 @@ export type AnywayApi = {
       provider: AiProvider;
       model: string;
     }) => Promise<Proposal>;
+    agent: (payload: {
+      request: string;
+      mode: "Agent" | "Plan";
+      activeFile: string;
+      files: { name: string; content: string }[];
+      provider: AiProvider;
+      model: string;
+      focused?: FocusedEdit;
+    }) => Promise<ReviewedProposal>;
+    onProgress: (callback: (step: AgentStep) => void) => Unsubscribe;
+    complete: (payload: { requestId: string; prefix: string; suffix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;
+    cancelCompletion: (requestId: string) => Promise<void>;
     test: (payload: {
       provider: AiProvider;
       key?: string;

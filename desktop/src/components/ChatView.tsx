@@ -5,17 +5,20 @@ import {
   Check,
   ChevronDown,
   FileDiff,
+  FileText,
   Folder,
   Loader2,
   Mic,
   Monitor,
   PanelLeft,
   Plus,
+  Search,
   Settings,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
-import type { ModelInfo } from "../bridge";
+import type { ModelInfo, ProposedFile } from "../bridge";
 
 type Phase = "idle" | "thinking" | "review" | "done";
 
@@ -29,10 +32,18 @@ type Props = {
   phase: Phase;
   plan: string[] | null;
   summary: string | null;
-  fileLabel: string | null;
+  steps: string[];
+  proposalFiles: ProposedFile[];
+  canUndo: boolean;
+  onUndo: () => void;
   resultText: string | null;
   errorText: string | null;
   contextFiles: string[];
+  workspaceFiles: string[];
+  root: string | null;
+  extraContext: string[];
+  onAddContext: (path: string) => void;
+  onRemoveContext: (path: string) => void;
   activeFile: string | null;
   lastRequest: string | null;
   models: ModelInfo[];
@@ -45,7 +56,7 @@ type Props = {
   onOpenFolder: () => void;
   onOpenEditor: () => void;
   onSubmit: () => void;
-  onOpenDiff: () => void;
+  onOpenDiff: (fileName?: string) => void;
   onAccept: () => void;
   onDiscard: () => void;
 };
@@ -60,9 +71,33 @@ export function ChatView(props: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [modelMenu, setModelMenu] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const pickerInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    setPickerQuery("");
+    requestAnimationFrame(() => pickerInput.current?.focus());
+  }, [pickerOpen]);
+
+  const relative = (filePath: string) =>
+    props.root && filePath.startsWith(props.root) ? filePath.slice(props.root.length + 1) : filePath;
+
+  const pickerMatches = useMemo(() => {
+    const needle = pickerQuery.trim().toLowerCase();
+    const files = needle ? props.workspaceFiles.filter((file) => relative(file).toLowerCase().includes(needle)) : props.workspaceFiles;
+    return files.slice(0, 80);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.workspaceFiles, props.root, pickerQuery]);
+
+  const addContext = (filePath: string) => {
+    props.onAddContext(filePath);
+    setPickerOpen(false);
+  };
 
   const busy = props.phase === "thinking";
-  const canSubmit = props.request.trim().length >= 8 && !!props.activeFile && !busy && props.ready;
+  const canSubmit = props.request.trim().length >= 8 && !busy && props.ready;
   const empty =
     props.phase === "idle" && !props.lastRequest && !props.resultText && !props.errorText && !props.plan;
 
@@ -137,10 +172,19 @@ export function ChatView(props: Props) {
             ) : null}
 
             {busy ? (
-              <div className="chat-working">
-                <Loader2 size={15} className="spin" />
-                <span>{props.mode === "Plan" ? "Building a plan" : "Drafting a change"} with {props.selectedModel?.name ?? "the model"}…</span>
-              </div>
+              <>
+                <div className="chat-working">
+                  <Loader2 size={15} className="spin" />
+                  <span>{props.mode === "Plan" ? "Building a plan" : "Drafting a change"} with {props.selectedModel?.name ?? "the model"}…</span>
+                </div>
+                {props.steps.length ? (
+                  <ul className="agent-steps">
+                    {props.steps.map((step, index) => (
+                      <li key={`${index}-${step}`}>{step}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </>
             ) : null}
 
             {props.errorText ? <div className="agent-error">{props.errorText}</div> : null}
@@ -150,9 +194,32 @@ export function ChatView(props: Props) {
                 <div className="agent-card-head">
                   <FileDiff size={15} />
                   <span>Proposed changes</span>
-                  {props.fileLabel ? <span className="agent-file-pill">{props.fileLabel}</span> : null}
+                  {props.proposalFiles.length ? (
+                    <span className="agent-file-pill">
+                      {props.proposalFiles.length} file{props.proposalFiles.length === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
                 </div>
                 {props.summary ? <p className="agent-summary">{props.summary}</p> : null}
+                {props.proposalFiles.length ? (
+                  <div className="agent-file-list">
+                    {props.proposalFiles.map((file) => {
+                      const rel = relative(file.fileName);
+                      const name = rel.split(/[\\/]/).pop() ?? rel;
+                      const dir = rel.slice(0, Math.max(0, rel.length - name.length)).replace(/[\\/]$/, "");
+                      return (
+                        <div className="agent-file-row" key={file.fileName}>
+                          <FileText size={14} />
+                          <span className="agent-file-name">{name}</span>
+                          <span className="agent-file-dir">{dir}</span>
+                          <button type="button" className="text-button" onClick={() => props.onOpenDiff(file.fileName)}>
+                            Review
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
                 <ol className="agent-plan">
                   {props.plan.map((step, index) => (
                     <li key={index}>
@@ -164,9 +231,9 @@ export function ChatView(props: Props) {
                 <div className="agent-card-actions">
                   <button type="button" className="primary-button" onClick={props.onAccept}>
                     <Check size={14} />
-                    Accept
+                    {props.proposalFiles.length > 1 ? `Accept all (${props.proposalFiles.length})` : "Accept"}
                   </button>
-                  <button type="button" className="ghost-button" onClick={props.onOpenDiff}>
+                  <button type="button" className="ghost-button" onClick={() => props.onOpenDiff(props.proposalFiles[0]?.fileName)}>
                     Review diff
                   </button>
                   <button type="button" className="ghost-button danger" onClick={props.onDiscard}>
@@ -181,6 +248,11 @@ export function ChatView(props: Props) {
               <div className="agent-result">
                 <Check size={15} />
                 <span>{props.resultText}</span>
+                {props.canUndo ? (
+                  <button type="button" className="text-button agent-undo" onClick={props.onUndo}>
+                    Undo
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -218,6 +290,15 @@ export function ChatView(props: Props) {
                 {props.activeFile.split(/[\\/]/).pop()}
               </span>
             ) : null}
+            {props.extraContext.map((file) => (
+              <span className="composer-chip" key={file} title={file}>
+                <FileText size={12} />
+                {file.split(/[\\/]/).pop()}
+                <button type="button" className="composer-chip-remove" onClick={() => props.onRemoveContext(file)} title="Remove from context">
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
           </div>
         ) : null}
 
@@ -227,9 +308,14 @@ export function ChatView(props: Props) {
             className="composer-input"
             rows={empty ? 3 : 2}
             value={props.request}
-            placeholder="Plan, Build, / for skills, @ for context"
+            placeholder="Ask for a change, use @ to add file context"
             onChange={(event) => props.onRequest(event.target.value)}
             onKeyDown={(event) => {
+              if (event.key === "@" && props.workspaceFiles.length) {
+                event.preventDefault();
+                setPickerOpen(true);
+                return;
+              }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 if (canSubmit) props.onSubmit();
@@ -241,7 +327,13 @@ export function ChatView(props: Props) {
             }}
           />
           <div className="composer-footer">
-            <button type="button" className="composer-plus" title="Attachments are coming soon" disabled>
+            <button
+              type="button"
+              className="composer-plus"
+              title="Add file context (@)"
+              onClick={() => setPickerOpen(true)}
+              disabled={!props.workspaceFiles.length}
+            >
               <Plus size={15} />
             </button>
             <div className="composer-selects">
@@ -341,8 +433,50 @@ export function ChatView(props: Props) {
             {props.providerNote} <span>Open settings</span>
           </button>
         ) : null}
-        {!props.activeFile ? <div className="composer-hint">Open a file from the sidebar to give the agent context.</div> : null}
+        {props.activeFile ? null : (
+          <div className="composer-hint">Ask a question now, or open a file so the agent can propose edits.</div>
+        )}
       </div>
+
+      {pickerOpen ? (
+        <div className="overlay" onMouseDown={() => setPickerOpen(false)}>
+          <div className="quickopen" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="quick-input">
+              <Search size={15} />
+              <input
+                ref={pickerInput}
+                value={pickerQuery}
+                placeholder="Add a file to the agent context"
+                spellCheck={false}
+                onChange={(event) => setPickerQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setPickerOpen(false);
+                  if (event.key === "Enter" && pickerMatches[0]) addContext(pickerMatches[0]);
+                }}
+              />
+              <kbd>Esc</kbd>
+            </div>
+            <div className="quick-list">
+              {pickerMatches.length === 0 ? (
+                <div className="quick-empty">No matching files.</div>
+              ) : (
+                pickerMatches.map((file) => {
+                  const rel = relative(file);
+                  const name = rel.split(/[\\/]/).pop() ?? rel;
+                  const dir = rel.slice(0, Math.max(0, rel.length - name.length)).replace(/[\\/]$/, "");
+                  return (
+                    <button type="button" key={file} className="quick-row" onClick={() => addContext(file)}>
+                      <FileText size={14} />
+                      <span className="quick-name">{name}</span>
+                      {dir ? <span className="quick-dir">{dir}</span> : null}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="chat-footnote">
         Agent mode researches your workspace with read-only access — proposed edits open as a diff and only apply when you accept.
