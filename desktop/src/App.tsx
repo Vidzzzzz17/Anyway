@@ -268,6 +268,7 @@ export default function App() {
       ++symbolEpoch.current;
       setSymbolPanel(null);
       setSymbolJump(undefined);
+      setRevealLine(undefined);
       setDirs({});
       setExpanded(new Set([folder.root]));
       setTabs([]);
@@ -492,6 +493,7 @@ export default function App() {
     const id = ++symbolEpoch.current;
     if (await openFile(location.path, true) && id === symbolEpoch.current) {
       setSymbolPanel(null);
+      setRevealLine(undefined);
       setSymbolJump({ ...location, id, symbol: location.spelling ?? symbol });
     }
   }, [openFile]);
@@ -1593,6 +1595,7 @@ export default function App() {
           onClose={() => setPalette(null)} onLine={(line, column) => {
             if (!active || diffState) return;
             setSurface("editor");
+            setSymbolJump(undefined);
             setRevealLine({ path: active.path, line, column });
           }} />
       ) : null}
