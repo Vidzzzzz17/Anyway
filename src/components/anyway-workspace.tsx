@@ -15,7 +15,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Cloud,
   Download,
   FileCode2,
   Files,
@@ -32,7 +31,8 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { sampleFiles, type WorkspaceFile } from "@/lib/workspace-files";
+import { sampleFiles, themeProposal, type WorkspaceFile } from "@/lib/workspace-files";
+import { decodeWorkspaceBackup, encodeWorkspaceBackup, exportWorkspaceZip, MAX_BACKUP_BYTES } from "@/lib/workspace-transfer";
 import { generateCodeProposal } from "@/lib/code-proposal.functions";
 import "./workspace.css";
 
@@ -58,6 +58,15 @@ function IconButton({
     </Button>
   );
 }
+function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function AnywayWorkspace() {
   const [project, setProject] = useState("");
   const [files, setFiles] = useState<WorkspaceFile[]>(sampleFiles);
@@ -85,6 +94,10 @@ export function AnywayWorkspace() {
   const [history, setHistory] = useState<string[]>([]);
   const [result, setResult] = useState("");
   const upload = useRef<HTMLInputElement>(null);
+  const backupUpload = useRef<HTMLInputElement>(null);
+  const [pendingBackup, setPendingBackup] = useState<WorkspaceFile[] | null>(null);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const activeRequest = useRef(0);
   const gutter = useRef<HTMLDivElement>(null);
   const current = files.find((f) => f.name === active);
   const changed = files.filter((f) => f.content !== f.saved);
@@ -100,9 +113,9 @@ export function AnywayWorkspace() {
     setTabs(["index.html"]);
     setActive("index.html");
   }
-  function newAgent() {
-    if (!project) enter();
-    setAgent(true);
+  function resetProposal() {
+    activeRequest.current++;
+    setMode("Agent");
     setPrompt("");
     setRequest("");
     setPhase("idle");
@@ -112,18 +125,88 @@ export function AnywayWorkspace() {
     setProposal(null);
     setResult("");
   }
+  function newAgent() {
+    if (!project) enter();
+    setAgent(true);
+    resetProposal();
+  }
+  function closeProject() {
+    resetProposal();
+    setProject("");
+  }
   function exportFile() {
     if (!current) {
       setNotice("Open a file to export.");
       return;
     }
-    const url = URL.createObjectURL(new Blob([current.content], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = current.name.split("/").pop() ?? current.name;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([current.content], { type: "text/plain" }), current.name);
   }
+  function exportWorkspace(kind: "backup" | "source") {
+    if (!project) {
+      setNotice("Open a project to export it.");
+      return;
+    }
+    try {
+      if (kind === "backup") {
+        downloadBlob(new Blob([encodeWorkspaceBackup(files)], { type: "application/json" }), "anyway-workspace.json");
+      } else {
+        downloadBlob(new Blob([exportWorkspaceZip(files)], { type: "application/zip" }), "anyway-source.zip");
+      }
+      setNotice(kind === "backup" ? "Workspace backup downloaded." : "Source ZIP downloaded.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Export could not be created.");
+    }
+  }
+  async function selectBackup(file: File | undefined) {
+    if (!file) return;
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("A backup must be under 8 MB.");
+      setPendingBackup(decodeWorkspaceBackup(await file.text()));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Backup could not be opened.");
+    }
+  }
+  function restoreWorkspace() {
+    const first = pendingBackup?.[0];
+    if (!pendingBackup || !first) return;
+    resetProposal();
+    setHistory([]);
+    setFiles(pendingBackup);
+    setTabs([first.name]);
+    setActive(first.name);
+    setProject("local-workspace");
+    setSidebar(true);
+    setView("files");
+    setPendingBackup(null);
+    setNotice("Workspace backup restored in this tab.");
+  }
+  function startDemo() {
+    const original = sampleFiles.find((file) => file.name === "styles.css");
+    const css = files.find((file) => file.name === original?.name);
+    if (!css || css.content !== original?.content || (project && project !== "anyway-demo") ||
+        changed.some((file) => file.name === "styles.css")) {
+      setNotice("The guided demo needs the unchanged sample stylesheet. It won't replace your edits.");
+      return;
+    }
+    setDemoOpen(true);
+  }
+  function makeDemoProposal(system: boolean) {
+    const original = sampleFiles.find((file) => file.name === "styles.css");
+    const target = files.find((file) => file.name === original?.name);
+    if (!target || target.content !== original?.content || (project && project !== "anyway-demo")) return;
+    resetProposal();
+    setDemoOpen(false);
+    setProject("anyway-demo");
+    openFile(target.name);
+    setAgent(true);
+    setRequest("Guided demo · dark theme");
+    setPlanText(system ? "Use the system color preference.\nReview the stylesheet diff before applying."
+      : "Use the sample page's theme button.\nReview the stylesheet diff before applying.");
+    setEditSummary("Built-in demo. No model was called and no files were uploaded.");
+    setProposal({ name: target.name, before: target.content, after: themeProposal(target.content, system) });
+    setPhase("review");
+  }
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 3500);
@@ -177,6 +260,7 @@ export function AnywayWorkspace() {
       name: file.name,
       content: file.name === current.name ? file.content : file.content.slice(0, 4000),
     }));
+    const requestId = ++activeRequest.current;
     setRequest(requestText);
     setHistory((h) => [requestText, ...h]);
     setPrompt("");
@@ -190,6 +274,7 @@ export function AnywayWorkspace() {
       const generated = await generateCodeProposal({
         data: { request: requestText, mode, activeFile: current.name, files: modelFiles },
       });
+      if (requestId !== activeRequest.current) return;
       setPlanText(generated.plan.join("\n"));
       setEditSummary(generated.summary);
       if (mode === "Plan") {
@@ -201,6 +286,7 @@ export function AnywayWorkspace() {
       setSidebar(false);
       setPhase("review");
     } catch (error) {
+      if (requestId !== activeRequest.current) return;
       setErrorMessage(
         error instanceof Error
           ? error.message
@@ -211,6 +297,12 @@ export function AnywayWorkspace() {
   }
   function resolve(accept: boolean) {
     if (!proposal) return;
+    if (accept && files.find((file) => file.name === proposal.name)?.content !== proposal.before) {
+      setProposal(null);
+      setPhase("error");
+      setErrorMessage("The source changed after this proposal. Nothing was applied.");
+      return;
+    }
     if (accept)
       setFiles((fs) =>
         fs.map((f) => (f.name === proposal.name ? { ...f, content: proposal.after } : f)),
@@ -228,7 +320,11 @@ export function AnywayWorkspace() {
       { label: "Open sample project", action: enter },
       { label: "Import files…", action: () => upload.current?.click() },
       { label: "Export current file", action: exportFile },
-      { label: "Close project", action: () => setProject("") },
+      { label: "Download source ZIP", action: () => exportWorkspace("source") },
+      { label: "Download workspace backup", action: () => exportWorkspace("backup") },
+      { label: "Restore workspace backup…", action: () => backupUpload.current?.click() },
+      { label: "Try guided demo", action: startDemo },
+      { label: "Close project", action: closeProject },
     ],
     View: [
       { label: "Toggle sidebar", action: () => setSidebar((s) => !s) },
@@ -282,6 +378,14 @@ export function AnywayWorkspace() {
           e.target.value = "";
         }}
       />
+      <input
+        hidden ref={backupUpload} type="file" accept=".json,application/json" aria-label="Workspace backup file"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          void selectBackup(file);
+        }}
+      />
       <header className="ws-top">
         <Link to="/" title="Back to website" aria-label="Anyway home" className="ws-logo">
           <img src="/images/anyway-mark.png" alt="" width={20} height={20} />
@@ -331,7 +435,7 @@ export function AnywayWorkspace() {
         <IconButton label="Toggle agent panel" onClick={() => setAgent((a) => !a)}>
           <PanelRight />
         </IconButton>
-        <IconButton label="Close project" onClick={() => setProject("")}>
+        <IconButton label="Close project" onClick={closeProject}>
           <X />
         </IconButton>
       </header>
@@ -402,18 +506,14 @@ export function AnywayWorkspace() {
               </Button>
               <Button
                 variant="ghost"
-                onClick={() => setNotice("SSH connections are in development.")}
+                onClick={() => backupUpload.current?.click()}
               >
-                <Terminal />
-                Connect via SSH · Planned
+                <Import />
+                Restore workspace backup
               </Button>
-              <Button
-                variant="ghost"
-                className="ws-dark"
-                onClick={() => setNotice("Cloud agents are in development.")}
-              >
-                <Cloud />
-                Cloud agents · Planned
+              <Button variant="ghost" className="ws-dark" onClick={startDemo}>
+                <Bot />
+                Try guided demo
               </Button>
             </div>
             <div className="ws-recent">
@@ -809,9 +909,9 @@ export function AnywayWorkspace() {
                     </p>
                     <Button
                       variant="ghost"
-                      onClick={() => setPrompt("Add a dark theme toggle to the active file")}
+                      onClick={startDemo}
                     >
-                      Add a dark theme toggle <ArrowUp />
+                      Try the built-in theme demo <ArrowUp />
                     </Button>
                   </div>
                 )}
@@ -951,6 +1051,37 @@ export function AnywayWorkspace() {
           <Bell />
         </div>
       </footer>
+      <Dialog.Root open={pendingBackup !== null} onOpenChange={(open) => { if (!open) setPendingBackup(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="ws-overlay" />
+          <Dialog.Content className="ws-dialog">
+            <Dialog.Title>Restore workspace backup?</Dialog.Title>
+            <Dialog.Description>
+              {pendingBackup?.length} files will replace the current workspace in this tab.
+              Download a backup first if you want to keep your current edits.
+            </Dialog.Description>
+            <div className="ws-transfer-actions">
+              <Dialog.Close asChild><Button variant="outline">Cancel</Button></Dialog.Close>
+              <Button onClick={restoreWorkspace}>Restore backup</Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <Dialog.Root open={demoOpen} onOpenChange={setDemoOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="ws-overlay" />
+          <Dialog.Content className="ws-dialog">
+            <Dialog.Title>Try a guided theme change</Dialog.Title>
+            <Dialog.Description>
+              Choose a theme behavior, then inspect the proposed edit. This built-in example does not use AI.
+            </Dialog.Description>
+            <div className="ws-transfer-actions">
+              <Button variant="outline" onClick={() => makeDemoProposal(false)}>Use theme button</Button>
+              <Button onClick={() => makeDemoProposal(true)}>Follow system theme</Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <Dialog.Root open={quickOpen} onOpenChange={setQuickOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="ws-overlay" />
