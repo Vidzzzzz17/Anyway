@@ -6,7 +6,7 @@ import * as files from "./services/files.mjs";
 import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
 import { createRenameReview } from "./services/rename-review.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
-import * as git from "./services/git.mjs";
+import { createGitService } from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
 import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
@@ -166,10 +166,25 @@ function registerIpc(win) {
   });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
 
+  const git = createGitService(files.getNavigationWorkspace);
   handle("git:status", () => git.status());
   handle("git:diff", (filePath, staged) => git.diff(filePath, staged));
   handle("git:stage", (paths) => git.stage(paths));
+  handle("git:unstage", (file) => git.unstage(file));
   handle("git:commit", (message) => git.commit(message));
+  handle("git:push", (event) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
+      throw new Error("Open Source Control to push.");
+    return git.push(async ({ branch, sha, url }) => {
+      const decision = await dialog.showMessageBox(win, {
+        type: "warning", title: "Push to GitHub", message: "Push committed changes to GitHub?",
+        detail: "Repository: " + url + "\nBranch: " + branch + "\nCommit: " + sha +
+          "\n\nGit sends the missing history reachable from this commit. Uncommitted files are not included. Configured Git hooks may run.",
+        buttons: ["Cancel", "Push"], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      return decision.response === 1 && !win.isDestroyed();
+    });
+  });
 
   handle("term:run", (command) => {
     if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a terminal command.");

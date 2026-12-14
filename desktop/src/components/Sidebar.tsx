@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUp,
+  Minus,
+  Plus,
   Box,
   Check,
   ChevronDown,
@@ -59,6 +62,9 @@ type Props = {
   committing: boolean;
   onOpenGitDiff: (filePath: string, staged: boolean) => void;
   onStageAll: () => void;
+  onPush: () => void;
+  gitBusy: boolean;
+  onChangeStage: (path: string, unstage: boolean) => void;
   onRefreshGit: () => void;
 };
 
@@ -133,16 +139,25 @@ function TreeRows(props: {
   );
 }
 
-function GitRow({ file, onOpen }: { file: GitStatus["files"][number]; onOpen: () => void }) {
-  const name = file.relative.split(/[\\/]/).pop() ?? file.relative;
-  const dir = file.relative.slice(0, Math.max(0, file.relative.length - name.length)).replace(/[\\/]$/, "");
-  const badge = file.untracked ? "U" : file.working !== " " ? file.working : file.index;
+function GitRow({ file, staged, busy, onOpen, onStage }: {
+  file: GitStatus["files"][number]; staged: boolean; busy: boolean; onOpen: () => void; onStage: () => void;
+}) {
+  const name = file.relative.split("/").pop() ?? file.relative;
+  const dir = file.relative.slice(0, Math.max(0, file.relative.length - name.length)).replace(/\/$/, "");
+  const badge = file.conflicted ? "!" : file.untracked ? "U" : staged ? file.index : file.working;
+  const action = (staged ? "Unstage " : "Stage ") + file.relative;
   return (
-    <button type="button" className="git-row" onClick={onOpen} title={file.relative}>
-      <span className="git-name">{name}</span>
-      {dir ? <span className="git-dir">{dir}</span> : null}
-      <span className={`git-badge${file.untracked ? " is-new" : ""}`}>{badge.trim() || "M"}</span>
-    </button>
+    <div className="git-file-row">
+      <button type="button" className="git-row" onClick={onOpen} title={file.relative}>
+        <span className="git-name">{name}</span>
+        {dir ? <span className="git-dir">{dir}</span> : null}
+        <span className={`git-badge${file.untracked ? " is-new" : ""}`}>{badge.trim() || "M"}</span>
+      </button>
+      <button type="button" className="icon-button" disabled={busy || file.conflicted}
+        title={action} aria-label={action} onClick={onStage}>
+        {staged ? <Minus size={14} /> : <Plus size={14} />}
+      </button>
+    </div>
   );
 }
 
@@ -150,7 +165,7 @@ export function Sidebar(props: Props) {
   const [promo, setPromo] = useState(true);
   const changed = props.git?.files.length ?? 0;
   const staged = useMemo(() => props.git?.files.filter((file) => file.staged) ?? [], [props.git]);
-  const unstaged = useMemo(() => props.git?.files.filter((file) => !file.staged) ?? [], [props.git]);
+  const unstaged = useMemo(() => props.git?.files.filter((file) => file.untracked || file.working !== " " || file.conflicted) ?? [], [props.git]);
 
   return (
     <aside className="sidebar">
@@ -370,6 +385,7 @@ export function Sidebar(props: Props) {
                   ) : null}
                 </div>
                 <div className="git-commit-box">
+                  {!props.git.atRoot ? <div className="git-clean">Open the repository root to commit or push.</div> : null}
                   <textarea
                     value={props.commitMessage}
                     placeholder="Message (Ctrl+Enter to commit)"
@@ -385,11 +401,15 @@ export function Sidebar(props: Props) {
                   <button
                     type="button"
                     className="primary-button commit-button"
-                    disabled={!props.commitMessage.trim() || changed === 0 || props.committing}
+                    disabled={!props.commitMessage.trim() || staged.length === 0 || !props.git.atRoot || props.gitBusy}
                     onClick={props.onCommit}
                   >
                     <Check size={14} />
-                    {props.committing ? "Committing…" : "Commit"}
+                    {props.committing ? "Committing…" : "Commit staged"}
+                  </button>
+                  <button type="button" className="text-button git-push-button"
+                    disabled={props.gitBusy || !props.git.atRoot || !props.git.branch} onClick={props.onPush}>
+                    <ArrowUp size={14} /> Push to GitHub…
                   </button>
                 </div>
                 <div className="git-list">
@@ -399,7 +419,7 @@ export function Sidebar(props: Props) {
                         Staged Changes <span>{staged.length}</span>
                       </div>
                       {staged.map((file) => (
-                        <GitRow key={`s-${file.path}`} file={file} onOpen={() => props.onOpenGitDiff(file.path, true)} />
+                        <GitRow key={`s-${file.path}`} file={file} staged busy={props.gitBusy} onStage={() => props.onChangeStage(file.path, true)} onOpen={() => props.onOpenGitDiff(file.path, true)} />
                       ))}
                     </>
                   ) : null}
@@ -407,12 +427,12 @@ export function Sidebar(props: Props) {
                     <>
                       <div className="git-section-title">
                         Changes <span>{unstaged.length}</span>
-                        <button type="button" className="text-button" onClick={props.onStageAll} title="Stage all">
+                        <button type="button" className="text-button" onClick={props.onStageAll} disabled={props.gitBusy || unstaged.some((file) => file.conflicted)} title="Stage all">
                           Stage all
                         </button>
                       </div>
                       {unstaged.map((file) => (
-                        <GitRow key={`u-${file.path}`} file={file} onOpen={() => props.onOpenGitDiff(file.path, false)} />
+                        <GitRow key={`u-${file.path}`} file={file} staged={false} busy={props.gitBusy} onStage={() => props.onChangeStage(file.path, false)} onOpen={() => props.onOpenGitDiff(file.path, false)} />
                       ))}
                     </>
                   ) : null}

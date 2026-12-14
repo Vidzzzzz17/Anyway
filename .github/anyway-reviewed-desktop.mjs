@@ -486,6 +486,35 @@ try {
     await delay(600);
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
   });
+  await phase('Source Control stages, unstages and commits only the selected file', async () => {
+    execFileSync('git', ['config', 'user.name', 'Anyway CI'], {cwd:project});
+    execFileSync('git', ['config', 'user.email', 'ci@example.invalid'], {cwd:project});
+    execFileSync('git', ['config', 'commit.gpgSign', 'false'], {cwd:project});
+    writeFileSync(file('only this.txt'), 'staged bytes');
+    writeFileSync(file('leave out.txt'), 'not for commit');
+    await click('.sb-utility', 'Source Control');
+    const stage = 'button[aria-label="Stage only this.txt"]';
+    const unstage = 'button[aria-label="Unstage only this.txt"]';
+    await until(() => has(stage), 'new file did not appear in Source Control');
+    assert.equal(await val('document.querySelector(".commit-button").disabled'), true);
+    await click(stage);
+    await until(() => has(unstage), 'staged file did not appear');
+    await click(unstage);
+    await until(async () => await has(stage) && !(await has(unstage)), 'unstaging did not update both lists');
+    await click(stage);
+    await until(() => has(unstage), 'second staging did not work');
+    writeFileSync(file('only this.txt'), 'unstaged bytes');
+    await until(() => has(stage), 'partially staged file did not appear in both lists');
+    await set('.git-commit-box textarea', 'CI: commit staged bytes only');
+    await until(() => val('!document.querySelector(".commit-button").disabled'), 'commit did not enable for staged content');
+    await click('.commit-button', 'Commit staged');
+    await until(() => execFileSync('git', ['log','-1','--format=%s'], {cwd:project,encoding:'utf8'}).trim() === 'CI: commit staged bytes only', 'commit did not complete');
+    assert.equal(execFileSync('git', ['diff-tree','--no-commit-id','--name-only','-r','HEAD'], {cwd:project,encoding:'utf8'}).trim(), 'only this.txt');
+    assert.equal(execFileSync('git', ['show','HEAD:only this.txt'], {cwd:project,encoding:'utf8'}), 'staged bytes');
+    assert.equal(readFileSync(file('only this.txt'), 'utf8'), 'unstaged bytes');
+    assert.equal(readFileSync(file('leave out.txt'), 'utf8'), 'not for commit');
+    assert(await has('.git-push-button'), 'GitHub push control not present');
+  });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==16)process.exitCode=1;
+  if(checks.length!==17)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}

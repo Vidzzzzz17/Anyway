@@ -100,6 +100,7 @@ export default function App() {
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [git, setGit] = useState<GitStatus | null>(null);
+  const [gitBusy, setGitBusy] = useState(false);
   const [commitMessage, setCommitMessage] = useState("");
   const [committing, setCommitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -718,19 +719,38 @@ export default function App() {
     }
   }, []);
 
-  const stageAll = useCallback(async () => {
+  const updateStage = useCallback(async (file?: string, unstage = false) => {
+    setGitBusy(true);
     try {
-      await api.git.stage();
+      if (file && unstage) await api.git.unstage(file);
+      else await api.git.stage(file ? [file] : undefined);
       await refreshGit();
-      setNotice("Staged all changes.");
+      setNotice(unstage ? "Unstaged change." : file ? "Staged change." : "Staged all changes.");
     } catch (error) {
       setNotice(errorMessage(error));
+    } finally {
+      setGitBusy(false);
+    }
+  }, [refreshGit]);
+
+  const push = useCallback(async () => {
+    setGitBusy(true);
+    try {
+      const result = await api.git.push();
+      if (result.pushed) {
+        setNotice(`Pushed ${result.branch} to GitHub.`);
+        await refreshGit();
+      }
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setGitBusy(false);
     }
   }, [refreshGit]);
 
   const commit = useCallback(async () => {
     const message = commitMessage.trim();
-    if (!message) return;
+    if (!message || gitBusy || committing || !git?.atRoot || !git.files.some((file) => file.staged)) return;
     setCommitting(true);
     try {
       const result = await api.git.commit(message);
@@ -742,7 +762,7 @@ export default function App() {
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, refreshGit]);
+  }, [commitMessage, gitBusy, committing, git, refreshGit]);
 
   const runCommand = useCallback(async (command: string) => {
     setTerminalRunning(true);
@@ -1529,7 +1549,10 @@ export default function App() {
             onCommit={() => void commit()}
             committing={committing}
             onOpenGitDiff={(path, staged) => void openGitDiff(path, staged)}
-            onStageAll={() => void stageAll()}
+            gitBusy={gitBusy || committing}
+            onPush={() => void push()}
+            onChangeStage={(path, unstage) => void updateStage(path, unstage)}
+            onStageAll={() => void updateStage()}
             onRefreshGit={() => void refreshGit()}
           />
         )}
