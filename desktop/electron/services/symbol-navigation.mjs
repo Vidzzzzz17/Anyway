@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { readWorkspaceText } from "./workspace-text-read.mjs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { parser } from "@lezer/javascript";
@@ -90,36 +90,8 @@ export function findSymbolLocations(content, filePath, symbol, limit = 100) {
 }
 
 async function checkedRead(root, realRoot, target, max) {
-  const rel = relativeInside(root, target);
-  if (!allowed(rel)) throw new Error("That file is not eligible for symbol navigation.");
-  const expected = path.join(realRoot, rel);
-  const real = await fs.realpath(target);
-  if (!samePath(real, expected)) throw new Error("Navigation skips symlinks and junctions.");
-  const guardedFlags = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-  const handle = await fs.open(real, constants.O_RDONLY | guardedFlags);
-  try {
-    const before = await handle.stat();
-    if (!before.isFile() || before.size > max) return null;
-    const current = await fs.realpath(target);
-    const atPath = await fs.lstat(current);
-    if (!samePath(current, real) || !atPath.isFile() || atPath.dev !== before.dev || atPath.ino !== before.ino)
-      throw new Error("The navigation target changed.");
-    const buffer = Buffer.allocUnsafe(before.size + 1);
-    let count = 0;
-    while (count < buffer.length) {
-      const { bytesRead } = await handle.read(buffer, count, buffer.length - count, count);
-      if (!bytesRead) break;
-      count += bytesRead;
-    }
-    const after = await handle.stat();
-    if (count !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs ||
-        after.ctimeMs !== before.ctimeMs || buffer.subarray(0, count).includes(0)) return null;
-    const content = buffer.subarray(0, count).toString("utf8");
-    if (!Buffer.from(content).equals(buffer.subarray(0, count))) return null;
-    return { content, mtimeMs: after.mtimeMs };
-  } finally {
-    await handle.close();
-  }
+  if (!allowed(relativeInside(root, target))) throw new Error("That file is not eligible for symbol navigation.");
+  return readWorkspaceText(root, realRoot, target, max);
 }
 
 export async function readNavigationTarget(workspace, filePath) {

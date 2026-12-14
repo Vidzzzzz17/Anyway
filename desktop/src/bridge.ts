@@ -63,7 +63,8 @@ export type NavigationKind = "definition" | "reference" | "rename";
 export type SymbolRequest = { symbol: string; activePath?: string; buffer?: string;
   line?: number; column?: number; kind?: NavigationKind; };
 
-export type SearchResult = { path: string; relative: string; line: number; text: string };
+export type SearchResult = { path: string; relative: string; line: number; column: number; match: string; text: string };
+export type SearchOptions = { matchCase: boolean; wholeWord: boolean };
 
 export type RankedFile = { path: string; relative: string; score: number };
 
@@ -169,7 +170,8 @@ export type AnywayApi = {
       failure: string | null;
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
-    search: (query: string) => Promise<SearchResult[]>;
+    readSearchTarget: (path: string) => Promise<{ content: string; mtimeMs: number }>;
+    search: (query: string, options: SearchOptions) => Promise<SearchResult[]>;
     outline: (extension: string, buffer: string) => Promise<FileOutline | null>;
     syntax: (extension: string, buffer: string) => Promise<SyntaxProblem[] | null>;
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;

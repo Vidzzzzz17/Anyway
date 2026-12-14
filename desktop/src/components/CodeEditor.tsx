@@ -21,7 +21,8 @@ type Props = {
   readOnly?: boolean;
   jump?: { line: number; column: number; symbol: string; id: number };
   focusRequest?: number;
-  revealLine?: { line: number; column: number };
+  revealLine?: { line: number; column: number; match?: string };
+  onStaleSearch?: () => void;
   wordWrap?: boolean;
   onStaleNavigation?: () => void;
   onNavigation?: (kind: NavigationKind, target: SymbolPosition | null) => void;
@@ -80,7 +81,7 @@ function currentIdentifier(view: EditorView) {
   return match ? { symbol: match.symbol, line: line.number, column: match.column + 1 } : null;
 }
 
-export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, revealLine, wordWrap = false, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete, projectFiles }: Props) {
+export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, revealLine, wordWrap = false, onStaleSearch, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete, projectFiles }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const wrapConfig = useRef(new Compartment()).current;
@@ -89,8 +90,8 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
   const valueRef = useRef(value);
   const projectFilesRef = useRef(projectFiles);
   projectFilesRef.current = projectFiles;
-  const callbacks = useRef({ onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation });
-  callbacks.current = { onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation };
+  const callbacks = useRef({ onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation, onStaleSearch });
+  callbacks.current = { onChange, onCursor, onInlineEdit, onComplete, onNavigation, onStaleNavigation, onStaleSearch };
   valueRef.current = value;
   const [prompt, setPrompt] = useState<string | null>(null);
   const selectionRef = useRef<FocusedEdit | null>(null);
@@ -343,7 +344,13 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
     const line = view.state.doc.line(Math.min(revealLine.line, view.state.doc.lines));
     const offset = Math.min(line.to, line.from + revealLine.column - 1);
     view.focus();
-    view.dispatch({ selection: { anchor: offset }, effects: EditorView.scrollIntoView(offset, { y: "center" }) });
+    const end = offset + (revealLine.match?.length ?? 0);
+    if (revealLine.match && (revealLine.line > view.state.doc.lines || end > line.to ||
+        view.state.sliceDoc(offset, end) !== revealLine.match)) {
+      callbacks.current.onStaleSearch?.();
+      return;
+    }
+    view.dispatch({ selection: { anchor: end, head: offset }, effects: EditorView.scrollIntoView(offset, { y: "center" }) });
   }, [revealLine]);
 
   const submitInline = () => {

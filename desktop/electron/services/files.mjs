@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { dialog } from "electron";
+import { literalMatcher, searchLine } from "./search-matches.mjs";
+import { readWorkspaceText } from "./workspace-text-read.mjs";
 import { captureReviewFile, sameReviewFile, applyReviewedChanges } from "./reviewed-files.mjs";
 
 const IGNORED = new Set([
@@ -169,20 +171,27 @@ export async function saveAs(win, suggestedName, content) {
   return result.filePath;
 }
 
-export async function search(query) {
-  const needle = String(query ?? "").trim().toLowerCase();
-  if (needle.length < 2) return [];
+export async function search(query, options, isCurrent = () => true) {
+  const workspace = navigationWorkspace;
+  const matcher = literalMatcher(query, options);
+  if (!workspace || !matcher) return [];
+  const { root, realRoot } = workspace;
   const results = [];
   let visited = 0;
+  const done = () => results.length >= 150 || visited > 8000 || workspace !== navigationWorkspace || !isCurrent();
+  // Reject directory links and file links, including a path changed while walking.
+  async function isInside(target) {
+    const resolved = await fs.realpath(target).catch(() => null);
+    if (!resolved) return false;
+    const expected = path.join(realRoot, path.relative(root, target));
+    return path.relative(expected, resolved) === "";
+  }
   async function walk(dir, depth) {
-    if (depth > 10 || results.length >= 150 || visited > 8000) return;
-    let entries;
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
+    if (depth > 10 || done() || !(await isInside(dir)) || done()) return;
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
+      if (done()) return;
+      visited++;
       if (IGNORED.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -190,38 +199,30 @@ export async function search(query) {
         continue;
       }
       if (!entry.isFile()) continue;
-      visited++;
-      let stat;
-      try {
-        stat = await fs.stat(full);
-      } catch {
-        continue;
-      }
-      if (stat.size > MAX_SEARCH_FILE) continue;
-      let text;
-      try {
-        const buffer = await fs.readFile(full);
-        if (buffer.includes(0)) continue;
-        text = buffer.toString("utf8");
-      } catch {
-        continue;
-      }
-      const lines = text.split("\n");
+      const snapshot = await readWorkspaceText(root, realRoot, full, MAX_SEARCH_FILE).catch(() => null);
+      if (!snapshot || done()) continue;
+      const lines = snapshot.content.split(/\r\n?|\n/);
+      const relative = path.relative(root, full).split(path.sep).join("/");
       for (let i = 0; i < lines.length && results.length < 150; i++) {
-        if (lines[i].toLowerCase().includes(needle)) {
-          results.push({
-            path: full,
-            relative: path.relative(activeRoot, full).split(path.sep).join("/"),
-            line: i + 1,
-            text: lines[i].trim().slice(0, 160),
-          });
+        const limit = options?.allMatches === true ? 150 - results.length : 1;
+        for (const hit of searchLine(lines[i], matcher, limit)) {
+          results.push({ path: full, relative, line: i + 1, ...hit });
         }
       }
-      if (results.length >= 150) return;
     }
   }
-  await walk(activeRoot, 0);
-  return results;
+  await walk(root, 0);
+  return workspace === navigationWorkspace && isCurrent() ? results : [];
+}
+
+export async function readSearchTarget(filePath) {
+  const workspace = navigationWorkspace;
+  if (!workspace || typeof filePath !== "string" || !path.isAbsolute(filePath))
+    throw new Error("Open a workspace first.");
+  const snapshot = await readWorkspaceText(workspace.root, workspace.realRoot, filePath, MAX_SEARCH_FILE);
+  if (!snapshot || workspace !== navigationWorkspace)
+    throw new Error("That search result changed or is no longer available.");
+  return snapshot;
 }
 
 const AGENT_READ_CAP = 20_000;
