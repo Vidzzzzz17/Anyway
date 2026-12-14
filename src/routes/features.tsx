@@ -1,18 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
-import { FeaturesPage, pageHead } from "@/components/website-pages";
+import { pageHead } from "@/components/website-pages";
+
+import { LibraryIndex } from "@/components/site-library";
 
 function FeaturesRoute() {
   return (
     <>
       <SiteHeader />
-      <FeaturesPage />
+      <main className="website-page">
+        <LibraryIndex />
+      </main>
       <SiteFooter />
     </>
   );
 }
 
 export const Route = createFileRoute("/features")({
-  head: () => pageHead("Features", "See what Anyway's browser workspace can do today."),
+  head: () =>
+    pageHead(
+      "Features",
+      "Explore Anyway’s features, guides, release notes, and build compatibility.",
+    ),
   component: FeaturesRoute,
 });

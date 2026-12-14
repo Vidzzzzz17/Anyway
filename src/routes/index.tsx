@@ -1,14 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  Check,
-  Clock,
-  GitBranch,
-  Lock,
-  Menu,
-  Terminal,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, Clock, GitBranch, Lock, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const gradientEmber = { url: "/images/gradient-ember.webp" };
@@ -23,7 +14,7 @@ import {
   PathChooser,
   Recommender,
 } from "@/components/site-sections";
-import { BrandMark } from "@/components/brand-mark";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -46,25 +37,10 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-const navLinks = ["Product", "Features", "Recommend", "Download", "FAQ"];
-
-function Logo({ large = false }: { large?: boolean }) {
-  return <BrandMark large={large} />;
-}
-
 function Index() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const [noteStep, setNoteStep] = useState(0);
   const [memoryStep, setMemoryStep] = useState(0);
   const [chooser, setChooser] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 48);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   useEffect(() => {
     const noteTimer = window.setInterval(() => setNoteStep((step) => (step + 1) % 4), 1500);
@@ -77,51 +53,7 @@ function Index() {
 
   return (
     <div className="site-shell">
-      <nav className={scrolled ? "site-nav is-scrolled" : "site-nav"}>
-        <a className="announcement" href="#agents">
-          Introducing AnywayAgents: plans before patches <ArrowRight />
-        </a>
-        <div className="nav-inner">
-          <a href="#top" aria-label="Anyway home">
-            <Logo />
-          </a>
-          <div className="desktop-nav">
-            {navLinks.map((link) => (
-              <a key={link} href={`#${link.toLowerCase()}`}>
-                {link}
-              </a>
-            ))}
-          </div>
-          <div className="nav-actions">
-            <a className="button button-ghost desktop-only" href="mailto:hello@substrate.dev">
-              Talk to us
-            </a>
-            <a className="button button-dark desktop-only" href="#download">
-              Download
-            </a>
-            <button
-              className="menu-button"
-              type="button"
-              aria-label="Toggle menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(!menuOpen)}
-            >
-              {menuOpen ? <X /> : <Menu />}
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      {menuOpen && (
-        <div className="mobile-menu">
-          {navLinks.map((link) => (
-            <a key={link} href={`#${link.toLowerCase()}`} onClick={() => setMenuOpen(false)}>
-              {link}
-            </a>
-          ))}
-          <a href="#download">Download</a>
-        </div>
-      )}
+      <SiteHeader />
 
       <main id="top">
         <header className="hero-section">
@@ -352,8 +284,8 @@ function Index() {
                 <small>04</small>
                 <h3>Browser or desktop</h3>
                 <p>
-                  Install the browser workspace from Microsoft Edge, or try the unsigned Windows
-                  x64 desktop preview from the download page.
+                  Install the browser workspace from Microsoft Edge, or try the unsigned Windows x64
+                  desktop preview from the download page.
                 </p>
               </article>
             </div>
@@ -438,7 +370,7 @@ function Index() {
           <p>Browser preview today · Windows install from Edge · macOS and Linux planned</p>
         </section>
       </main>
-      <Footer />
+      <SiteFooter />
       <PathChooser open={chooser} onClose={() => setChooser(false)} />
     </div>
   );
@@ -585,43 +517,5 @@ function Feature({
       <h3>{title}</h3>
       <p>{text}</p>
     </article>
-  );
-}
-
-function Footer() {
-  return (
-    <footer className="footer">
-      <div className="wrap">
-        <nav className="footer-grid" aria-label="Footer">
-          <div>
-            <h4>Product</h4>
-            <Link to="/app">AnywayEditor</Link>
-            <a href="#agents">AnywayAgents</a>
-            <a href="#download">Download</a>
-          </div>
-          <div>
-            <h4>Explore</h4>
-            <a href="#features">Features</a>
-            <a href="#recommend">Feature finder</a>
-            <a href="#teams">Teams</a>
-          </div>
-          <div>
-            <h4>Resources</h4>
-            <a href="#preview">App preview</a>
-            <a href="#status">Availability</a>
-            <a href="#faq">FAQ</a>
-          </div>
-        </nav>
-        <div className="copyright">
-          <span>© 2026 Anyway · Made by Substrate</span>
-          <a href="#top" className="back-to-top">
-            Back to top <ArrowRight aria-hidden="true" />
-          </a>
-        </div>
-        <a className="wordmark" href="#top" aria-label="Anyway home">
-          <Logo large />
-        </a>
-      </div>
-    </footer>
   );
 }
