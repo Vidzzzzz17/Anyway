@@ -21,14 +21,14 @@ export function WorkspacePalette({ mode, commands, documentText, filePath, onClo
   const [position, setPosition] = useState(0);
   const isLine = mode === "line";
   const isOutline = mode === "symbols";
-  const [outline, setOutline] = useState<FileOutline | null>();
+  const [outlineState, setOutline] = useState<{ text: string; extension: string; value: FileOutline | null }>();
   const extension = filePath ? outlineExtension(filePath) : undefined;
+  const outline = outlineState?.text === documentText && outlineState.extension === extension ? outlineState.value : undefined;
   useEffect(() => {
     if (!isOutline || !extension) return;
     let current = true;
-    void api.fs.outline(extension, documentText)
-      .then((result) => { if (current) setOutline(result); })
-      .catch(() => { if (current) setOutline(null); });
+    const resolve = (value: FileOutline | null) => { if (current) setOutline({ text: documentText, extension, value }); };
+    void api.fs.outline(extension, documentText).then(resolve).catch(() => resolve(null));
     return () => { current = false; };
   }, [isOutline, extension, documentText]);
   const items = isOutline ? (outline?.symbols ?? []).map((symbol, i) => ({
