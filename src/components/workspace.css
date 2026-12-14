@@ -1031,7 +1031,8 @@
   .ws-agent {
     width: 100%;
   }
-  .ws-ide:has(.ws-agent) .ws-editor {
+  .ws-ide:not(.ws-reviewing):has(.ws-agent) .ws-editor,
+  .ws-ide.ws-reviewing .ws-agent {
     display: none;
   }
   .ws-status .ws-status-right {

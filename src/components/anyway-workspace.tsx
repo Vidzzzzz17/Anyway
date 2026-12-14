@@ -175,6 +175,7 @@ export function AnywayWorkspace() {
     setTabs([first.name]);
     setActive(first.name);
     setProject("local-workspace");
+    setAgent(false);
     setSidebar(true);
     setView("files");
     setPendingBackup(null);
@@ -199,6 +200,7 @@ export function AnywayWorkspace() {
     setProject("anyway-demo");
     openFile(target.name);
     setAgent(true);
+    setSidebar(false);
     setRequest("Guided demo · dark theme");
     setPlanText(system ? "Use the system color preference.\nReview the stylesheet diff before applying."
       : "Use the sample page's theme button.\nReview the stylesheet diff before applying.");
@@ -314,6 +316,7 @@ export function AnywayWorkspace() {
     );
     setProposal(null);
     setPhase("done");
+    if (window.matchMedia?.("(max-width: 700px)").matches) setAgent(false);
   }
   const menuActions: Record<string, { label: string; action: () => void }[]> = {
     File: [
@@ -548,7 +551,7 @@ export function AnywayWorkspace() {
           </div>
         </main>
       ) : (
-        <main className="ws-ide">
+        <main className={reviewing ? "ws-ide ws-reviewing" : "ws-ide"}>
           <nav className="ws-activities" aria-label="Activity bar">
             {[
               ["files", Files, "Explorer"],
