@@ -3112,3 +3112,30 @@ button.status-item:hover {
   background: var(--panel-soft);
 }
 .symbol-rename-change { color: var(--accent-text); }
+
+.workspace-palette {
+  position: fixed;
+  inset: clamp(48px, 12vh, 108px) 0 auto;
+  margin: 0 auto;
+  padding: 0;
+  color: var(--text);
+  max-height: calc(86vh - 36px);
+}
+.workspace-palette::backdrop { background: rgb(0 0 0 / 30%); }
+.workspace-palette .quick-list { max-height: min(380px, calc(70vh - 40px)); }
+.workspace-palette .quick-row { height: 34px; }
+.workspace-palette .quick-dir { flex: 0 0 56px; }
+.workspace-palette .quick-name { overflow: hidden; text-overflow: ellipsis; }
+.workspace-palette .quick-row kbd { margin-left: auto; font: inherit; font-size: 11px; white-space: nowrap; opacity: .75; }
+.palette-dismiss, .palette-jump {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+.palette-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
+.palette-jump { display: inline-flex; align-items: center; gap: 5px; }
+.palette-jump:disabled { opacity: .5; }

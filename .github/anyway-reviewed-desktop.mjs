@@ -46,6 +46,8 @@ writeFileSync(file('pretest-fixture.mjs'), "import fs from 'node:fs'; fs.writeFi
 const originalTest = readFileSync(file('project-check.test.mjs'),'utf8');
 execFileSync('git', ['init','-q'], {cwd:project});
 writeFileSync(file('syntax.ts'), '// First line\nexport const start: number = 2;');
+const paletteSource = 'export const first = 1;\nexport const second = 2;\n// ' + 'unbroken text '.repeat(35);
+writeFileSync(file('palette-fixture.ts'), paletteSource);
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
 
@@ -142,6 +144,32 @@ try {
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  {
+    await open('palette-fixture.ts'); await editor();
+    await key('P','KeyP',80,10);
+    await until(()=>has('.workspace-palette[open] input[aria-label="Search commands"]'),'Ctrl+Shift+P did not open the palette');
+    await cmd('Input.insertText',{text:'word wrap'});
+    await until(()=>val('document.querySelector(".workspace-palette [aria-selected=true]")?.textContent.includes("Toggle Word Wrap")'),'word wrap command not found');
+    assert.equal(await has('.cm-lineWrapping'),false,'typing must not run a command');
+    await key('Enter','Enter',13);
+    await until(()=>has('.cm-lineWrapping'),'palette Enter did not enable wrapping');
+    assert(await val('localStorage.getItem("anyway.editor.wordWrap")==="true"'),'word wrap preference did not persist');
+    await editor(); await key('z','KeyZ',90,1);
+    await until(async()=>!(await has('.cm-lineWrapping')),'Alt+Z did not disable wrapping');
+    await editor(); await key('g','KeyG',71,2);
+    await until(()=>has('.workspace-palette[open] input[aria-label="Line or line:column"]'),'Ctrl+G did not open the line prompt');
+    await cmd('Input.insertText',{text:'9999:1'}); await key('Enter','Enter',13);
+    assert(await has('.workspace-palette[open]'),'an invalid line must not close the prompt');
+    await key('a','KeyA',65,2); await cmd('Input.insertText',{text:'2:8'}); await key('Enter','Enter',13);
+    await until(()=>val('!document.querySelector(".workspace-palette[open]") && document.querySelector(".statusbar")?.textContent.includes("Ln 2, Col 8")'),'line and column not reflected in the editor');
+    await click('[title="Go to Line/Column (Ctrl+G)"]');
+    await until(()=>has('.workspace-palette[open]'),'clicking status position did not open the prompt');
+    await key('Escape','Escape',27);
+    await until(async()=>!(await has('.workspace-palette[open]')),'Escape did not dismiss prompt');
+    assert.equal(readFileSync(file('palette-fixture.ts'),'utf8'),paletteSource);
+    console.log('PASS installed command palette, word wrap, and exact line:column navigation');
+  }
+
   {
     await open('syntax.ts'); await editor();
     await key('a','KeyA',65,2);

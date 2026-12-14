@@ -21,6 +21,8 @@ type Props = {
   readOnly?: boolean;
   jump?: { line: number; column: number; symbol: string; id: number };
   focusRequest?: number;
+  revealLine?: { line: number; column: number };
+  wordWrap?: boolean;
   onStaleNavigation?: () => void;
   onNavigation?: (kind: NavigationKind, target: SymbolPosition | null) => void;
   onChange?: (value: string) => void;
@@ -78,9 +80,12 @@ function currentIdentifier(view: EditorView) {
   return match ? { symbol: match.symbol, line: line.number, column: match.column + 1 } : null;
 }
 
-export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete, projectFiles }: Props) {
+export function CodeEditor({ filePath, value, readOnly = false, jump, focusRequest, revealLine, wordWrap = false, onNavigation, onStaleNavigation, onChange, onCursor, onInlineEdit, onComplete, projectFiles }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const wrapConfig = useRef(new Compartment()).current;
+  const initialWrap = useRef(wordWrap);
+  initialWrap.current = wordWrap;
   const valueRef = useRef(value);
   const projectFilesRef = useRef(projectFiles);
   projectFilesRef.current = projectFiles;
@@ -205,6 +210,7 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
       doc: valueRef.current,
       extensions: [
         basicSetup,
+        wrapConfig.of(initialWrap.current ? EditorView.lineWrapping : []),
         highlightExtension(),
         language.of(languageFor(filePath)),
         ...(canCheckSyntax && syntaxExtension ? [
@@ -325,6 +331,20 @@ export function CodeEditor({ filePath, value, readOnly = false, jump, focusReque
   useEffect(() => {
     if (focusRequest) viewRef.current?.focus();
   }, [focusRequest]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: wrapConfig.reconfigure(wordWrap ? EditorView.lineWrapping : []) });
+  }, [wordWrap, wrapConfig]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !revealLine || revealLine.line > view.state.doc.lines) return;
+    const line = view.state.doc.line(revealLine.line);
+    const offset = line.from + revealLine.column - 1;
+    if (offset > line.to) return;
+    view.focus();
+    view.dispatch({ selection: { anchor: offset }, effects: EditorView.scrollIntoView(offset, { y: "center" }) });
+  }, [revealLine]);
 
   const submitInline = () => {
     if (prompt === null) return;
