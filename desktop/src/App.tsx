@@ -16,6 +16,7 @@ import {
   type ReviewedProposal,
   type ReviewSnapshot,
   type SearchResult,
+  type SearchOptions,
   type NavigationKind,
   type SymbolLocation,
   type ProjectTestLocation,
@@ -31,6 +32,7 @@ import { ProjectDebugDialog } from "./components/ProjectDebugDialog";
 import { ProjectTestDialog } from "./components/ProjectTestDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { WorkspacePalette, type PaletteMode } from "./components/WorkspacePalette";
+import { hasSearchAnchor } from "./workspace-search";
 import { outlineExtension, type WorkspaceCommand } from "./workspace-commands";
 import { emptyHistory, moveInHistory, recordJump, type EditorLocation, type JumpHistory, type MoveDirection } from "./navigation-history";
 import { SettingsPage } from "./components/SettingsPage";
@@ -103,6 +105,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchOptions, setSearchOptions] = useState<SearchOptions>({ matchCase: false, wholeWord: false });
+  const [searchRefresh, setSearchRefresh] = useState(0);
+  const searchRevision = useRef(0);
   const [diffState, setDiffState] = useState<DiffState | null>(null);
   const [agentMode, setAgentMode] = useState<"Agent" | "Plan">("Agent");
   const [agentRequest, setAgentRequest] = useState("");
@@ -128,7 +133,7 @@ export default function App() {
   const renameOrigin = useRef<(SymbolPosition & { path: string }) | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [palette, setPalette] = useState<PaletteMode | null>(null);
-  const [revealLine, setRevealLine] = useState<{ path: string; line: number; column: number }>();
+  const [revealLine, setRevealLine] = useState<EditorLocation & { match?: string }>();
   const [wordWrap, setWordWrap] = useState(() => {
     try { return localStorage.getItem("anyway.editor.wordWrap") === "true"; }
     catch { return false; }
@@ -391,16 +396,17 @@ export default function App() {
 
   useEffect(() => {
     const query = searchQuery.trim();
-    if (query.length < 2 || !root) {
+    if (query.length < 2 || query.length > 256 || !root || view !== "search") {
       setSearchResults([]);
       setSearching(false);
       return;
     }
     let cancelled = false;
+    setSearchResults([]);
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const results = await api.fs.search(query);
+        const results = await api.fs.search(query, searchOptions);
         if (!cancelled) setSearchResults(results);
       } catch {
         if (!cancelled) setSearchResults([]);
@@ -412,7 +418,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchQuery, root]);
+  }, [searchQuery, searchOptions, searchRefresh, root, view]);
 
   const chooseFolder = useCallback(async () => {
     try {
@@ -520,6 +526,40 @@ export default function App() {
       setSymbolJump({ ...location, id, symbol: location.spelling ?? symbol });
     }
   }, [editorPoint, openFile, rememberJump]);
+
+  const openSearchHit = useCallback(async (hit: SearchResult) => {
+    const workspace = rootRef.current?.root;
+    if (!workspace) return;
+    const from = editorPoint();
+    const id = ++symbolEpoch.current;
+    const revision = searchRevision.current;
+    const isCurrent = () => workspace === rootRef.current?.root && id === symbolEpoch.current &&
+      revision === searchRevision.current;
+    try {
+      const file = await api.fs.readSearchTarget(hit.path);
+      if (!isCurrent()) return;
+      const tab = tabsRef.current.find((item) => item.path === hit.path);
+      if (!hasSearchAnchor(file.content, hit) || (tab && !hasSearchAnchor(tab.content, hit))) {
+        setNotice("That match moved on disk or in an open tab. Search uses saved files.");
+        setSearchRefresh((value) => value + 1);
+        return;
+      }
+      setTabs((prev) => prev.some((item) => item.path === hit.path) ? prev :
+        [...prev, { path: hit.path, content: file.content, saved: file.content, mtimeMs: file.mtimeMs }]);
+      rememberJump(from, hit);
+      setDiffState(null);
+      setSurface("editor");
+      setActivePath(hit.path);
+      setSymbolPanel(null);
+      setSymbolJump(undefined);
+      setRevealLine({ path: hit.path, line: hit.line, column: hit.column, match: hit.match });
+    } catch (error) {
+      if (isCurrent()) {
+        setNotice(errorMessage(error));
+        setSearchRefresh((value) => value + 1);
+      }
+    }
+  }, [editorPoint, rememberJump]);
 
   const replayJump = useCallback(async (direction: MoveDirection) => {
     if (movingInHistory.current || diffState) return;
@@ -1087,7 +1127,7 @@ export default function App() {
       label: "Edit",
       items: [
         { label: "Save", shortcut: "Ctrl+S", disabled: !active, onSelect: () => void saveActive() },
-        { label: "Find in Files", shortcut: "Ctrl+Shift+F", onSelect: () => setView("search") },
+        { label: "Find in Files", shortcut: "Ctrl+Shift+F", onSelect: () => { setView("search"); setSidebarCollapsed(false); } },
         { label: "", separator: true },
         { label: "Settings…", shortcut: "Ctrl+,", onSelect: () => setSettingsOpen(true) },
       ],
@@ -1464,10 +1504,22 @@ export default function App() {
             onRefresh={() => void refreshExplorer()}
             onCollapseAll={() => setExpanded(new Set())}
             searchQuery={searchQuery}
-            onSearchQuery={setSearchQuery}
+            onSearchQuery={(value) => {
+              ++searchRevision.current;
+              setSearchResults([]);
+              setSearchQuery(value);
+            }}
+            searchOptions={searchOptions}
+            onSearchOptions={(options) => {
+              ++searchRevision.current;
+              setSearchResults([]);
+              setSearchOptions(options);
+            }}
+            onSearchHit={(hit) => void openSearchHit(hit)}
             searchResults={searchResults}
             searching={searching}
             onClearSearch={() => {
+              ++searchRevision.current;
               setSearchQuery("");
               setSearchResults([]);
             }}
@@ -1570,6 +1622,7 @@ export default function App() {
                     revealLine={revealLine?.path === active.path ? revealLine : undefined}
                     wordWrap={wordWrap}
                     focusRequest={editorFocusRequest}
+                    onStaleSearch={() => setNotice("That search match moved. Search again after saving.")}
                     onStaleNavigation={() => setNotice("The symbol moved. Run code navigation again.")}
                     onNavigation={root ? (kind, symbol) => void navigateSymbol(kind, symbol) : undefined}
                     onChange={handleEditorChange}

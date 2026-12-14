@@ -52,6 +52,9 @@ const outlineSource = 'export const start = 0;\n\nexport class Maker {\n  run() 
 writeFileSync(file('outline-fixture.ts'), outlineSource);
 writeFileSync(file('outline-source.ts'), 'export function historyProbe() { return 42; }');
 writeFileSync(file('outline-usage.ts'), 'import { historyProbe } from "./outline-source";\nhistoryProbe();');
+const searchSource = ['// before','//  ParityNeedle-1 parityNeedle-1 PartialParityNeedle-1',''].join('\n');
+writeFileSync(file('workspace-search.txt'), searchSource);
+writeFileSync(file('workspace-search-old.ts'), '// StaleParityTag');
 execFileSync('git', ['add','.'], {cwd:project});
 execFileSync('git', ['-c','user.name=CI','-c','user.email=ci@example.invalid','commit','-qm','fixture'], {cwd:project});
 
@@ -205,6 +208,40 @@ try {
     console.log('PASS installed outline sees unsaved symbols and history restores positions across files');
   }
 
+
+  {
+    await open('outline-usage.ts'); await editor();
+    await key('Home','Home',36,2);
+    await key('F','KeyF',70,10);
+    const input = 'input[aria-label="Find in Files"]';
+    const count = (total) => val('document.querySelectorAll(".search-result").length===' + total);
+    const activeTab = (name) => val('document.querySelector(".tab.is-active")?.textContent.includes(' + JSON.stringify(name) + ')');
+    const position = (p) => val('document.querySelector(".statusbar")?.textContent.includes(' + JSON.stringify(p) + ')');
+    await until(() => has(input), 'workspace search did not open');
+    await set(input, 'ParityNeedle-1');
+    await until(() => count(3), 'search did not find all three occurrences');
+    await click('[aria-label="Whole word"]');
+    await until(() => count(2), 'whole word did not remove the longer identifier');
+    await click('[aria-label="Match case"]');
+    await until(() => count(1), 'match case did not remove the lower-case spelling');
+    await click('.search-result', 'Ln 2, Col 5');
+    await until(async () => await activeTab('workspace-search.txt') && await position('Ln 2, Col 5'), 'search missed the exact source column');
+    assert.equal(await val('window.getSelection().toString()'), 'ParityNeedle-1');
+    await key('ArrowLeft','ArrowLeft',37,1);
+    await until(async () => await activeTab('outline-usage.ts') && await position('Ln 1, Col 1'), 'search did not record cross-file back history');
+    await key('ArrowRight','ArrowRight',39,1);
+    await until(async () => await activeTab('workspace-search.txt') && await position('Ln 2, Col 5'), 'forward history did not restore the match location');
+
+    await set(input, 'StaleParityTag');
+    await until(() => count(1), 'stale search fixture did not load');
+    writeFileSync(file('workspace-search-old.ts'), '// no match anymore');
+    await click('.search-result', 'workspace-search-old.ts');
+    await until(() => val('document.body.textContent.includes("That match moved")'), 'stale result was not rejected');
+    assert(await activeTab('workspace-search.txt'), 'a stale result switched the active file');
+    assert.equal(readFileSync(file('workspace-search.txt'),'utf8'),searchSource);
+    await click('[title="Back to files"]');
+    report('installed Find in Files filters, exact selection, history, and stale-result rejection');
+  }
 
   {
     await open('syntax.ts'); await editor();
