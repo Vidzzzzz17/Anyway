@@ -487,5 +487,5 @@ try {
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
   });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==15)process.exitCode=1;
+  if(checks.length!==16)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
