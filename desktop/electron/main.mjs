@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, dialog, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as files from "./services/files.mjs";
 import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
 import { createReplaceReview } from "./services/replace-review.mjs";
@@ -16,7 +16,9 @@ import * as settings from "./services/settings.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
-const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+const desktopEntry = path.join(__dirname, "../dist/index.html");
+const trustedPage = devServerUrl ? new URL(devServerUrl).href : pathToFileURL(desktopEntry).href;
 
 let mainWindow = null;
 const projectTests = new ProjectTestRunner(files.getRoot);
@@ -51,7 +53,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
     },
@@ -68,8 +70,9 @@ function createWindow() {
     if (url !== current) event.preventDefault();
   });
 
-  if (devServerUrl) win.loadURL(devServerUrl);
-  else win.loadFile(path.join(__dirname, "../dist/index.html"));
+  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  if (devServerUrl) win.loadURL(trustedPage);
+  else win.loadFile(desktopEntry);
 
   return win;
 }
@@ -80,7 +83,13 @@ function registerIpc(win) {
   };
   files.setChangeHandler(() => send("fs:changed"));
 
-  const handle = (channel, fn) => ipcMain.handle(channel, async (event, ...args) => fn(...args, event));
+  const handle = (channel, fn) => ipcMain.handle(channel, async (event, ...args) => {
+    if (event.sender !== win.webContents || !event.senderFrame ||
+        event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedPage) {
+      throw new Error("This window is not authorized to use Anyway desktop functions.");
+    }
+    return fn(...args, event);
+  });
 
   handle("window:minimize", () => win.minimize());
   handle("window:toggleMaximize", () => {

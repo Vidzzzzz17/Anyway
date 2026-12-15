@@ -1,43 +1,56 @@
 import { app, safeStorage } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { CredentialStorageUnavailable, decryptSetting, encryptSetting, packSettings, unpackHistory,
+  writeSettingsAtomically } from "./settings-disk.mjs";
 
 const file = () => path.join(app.getPath("userData"), "settings.json");
 let cache = null;
+let lockedHistory = false;
 
-const KEY_FIELDS = { gateway: "apiKeyEnc", openrouter: "openrouterKeyEnc" };
+const KEY_FIELDS = new Map([["gateway", "apiKeyEnc"], ["openrouter", "openrouterKeyEnc"]]);
 const PROVIDERS = new Set(["gateway", "openrouter", "ollama"]);
 const THEMES = new Set(["light", "dark", "system"]);
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
 export function readSettings() {
   if (cache) return cache;
+  let disk;
   try {
-    cache = JSON.parse(fs.readFileSync(file(), "utf8"));
-  } catch {
-    cache = {};
+    disk = JSON.parse(fs.readFileSync(file(), "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error("Anyway couldn’t read settings; the saved file was left unchanged.");
+    disk = {};
   }
-  cache.recentFolders ??= [];
+  if (!disk || typeof disk !== "object" || Array.isArray(disk)) {
+    throw new Error("Anyway couldn’t read settings; the saved file was left unchanged.");
+  }
+  const { data, locked } = unpackHistory(disk, safeStorage);
+  lockedHistory = locked;
+  cache = { ...disk, ...data };
+  if (Object.hasOwn(disk, "recentFolders") || Object.hasOwn(disk, "lastFolder")) {
+    try { persist(); } catch { /* Leave the original untouched if migration cannot complete. */ }
+  }
   return cache;
 }
 
 function persist() {
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(cache, null, 2), "utf8");
+  const value = packSettings(cache, safeStorage, lockedHistory);
+  writeSettingsAtomically(file(), value);
 }
 
 function decrypt(field) {
   const s = readSettings();
   if (!s[field]) return "";
   try {
-    return safeStorage.decryptString(Buffer.from(s[field], "base64"));
+    return decryptSetting(s[field], safeStorage);
   } catch {
     return "";
   }
 }
 
 export function getProviderKey(provider) {
-  const field = KEY_FIELDS[provider];
+  const field = KEY_FIELDS.get(provider);
   return field ? decrypt(field) : "";
 }
 
@@ -46,24 +59,32 @@ export function getApiKey() {
 }
 
 export function setKey(provider, key) {
-  const field = KEY_FIELDS[provider];
+  const field = KEY_FIELDS.get(provider);
   if (!field) throw new Error("This provider does not use an API key.");
   const s = readSettings();
-  const trimmed = String(key ?? "").trim();
+  if (typeof key !== "string" || key.length > 4096) throw new Error("Enter a valid API key.");
+  const trimmed = key.trim();
   if (!trimmed) return clearKey(provider);
-  if (!safeStorage.isEncryptionAvailable())
-    throw new Error("Windows credential encryption is unavailable on this machine.");
-  s[field] = safeStorage.encryptString(trimmed).toString("base64");
-  persist();
+  const previous = s[field];
+  s[field] = encryptSetting(trimmed, safeStorage);
+  try { persist(); } catch (error) {
+    if (previous === undefined) delete s[field];
+    else s[field] = previous;
+    throw error;
+  }
   return publicSettings();
 }
 
 export function clearKey(provider) {
-  const field = KEY_FIELDS[provider];
+  const field = KEY_FIELDS.get(provider);
   if (!field) throw new Error("This provider does not use an API key.");
   const s = readSettings();
+  const previous = s[field];
   delete s[field];
-  persist();
+  try { persist(); } catch (error) {
+    if (previous !== undefined) s[field] = previous;
+    throw error;
+  }
   return publicSettings();
 }
 
@@ -86,7 +107,10 @@ export function touchFolder(folder) {
   const recent = [folder, ...(s.recentFolders ?? []).filter((f) => f !== folder)].slice(0, 8);
   s.recentFolders = recent;
   s.lastFolder = folder;
-  persist();
+  try { persist(); } catch (error) {
+    if (!(error instanceof CredentialStorageUnavailable)) throw error;
+    // Keep working without saving this path unencrypted.
+  }
 }
 
 export function publicSettings() {
