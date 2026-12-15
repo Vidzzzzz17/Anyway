@@ -151,6 +151,25 @@ try {
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  await phase('Windows protected settings migration and key storage', async () => {
+    const readSettingsFile = () => JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8'));
+    const migrated = readSettingsFile();
+    assert.equal(Object.hasOwn(migrated, 'lastFolder'), false);
+    assert.equal(Object.hasOwn(migrated, 'recentFolders'), false);
+    assert.equal(typeof migrated.workspaceHistoryEnc, 'string');
+    assert.equal(await val('window.anyway.settings.get().then(s => s.lastFolder)'),
+      project);
+    const key = 'anyway-ci-fake-key-never-sent';
+    const saved = await val('window.anyway.settings.setKey("openrouter", '+JSON.stringify(key)+')');
+    assert.equal(saved.openrouterKeySet, true);
+    assert.equal(Object.hasOwn(saved, 'openrouterKeyEnc'), false);
+    assert.equal(Object.hasOwn(saved, 'workspaceHistoryEnc'), false);
+    const withKey = readSettingsFile();
+    assert.equal(typeof withKey.openrouterKeyEnc, 'string');
+    assert.equal(JSON.stringify(withKey).includes(key), false);
+    await val('window.anyway.settings.clearKey("openrouter")');
+    assert.equal(Object.hasOwn(readSettingsFile(), 'openrouterKeyEnc'), false);
+  });
   await phase('Workspace Replace previews before write, supports Undo and rejects stale files', async () => {
     const a='replace-a.txt', b='replace-b.txt', needle='ReplaceMarker_143';
     writeFileSync(file(a),needle); writeFileSync(file(b),needle);
@@ -549,5 +568,5 @@ try {
     assert(await has('.git-push-button'), 'GitHub push control not present');
   });
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==18)process.exitCode=1;
+  if(checks.length!==19)process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
