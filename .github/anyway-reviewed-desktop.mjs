@@ -580,6 +580,7 @@ try {
       const cleared = await val('window.anyway.settings.get()');
       assert.equal(cleared.rememberWorkspaceHistory, true);
       assert.equal(cleared.lastFolder, null);
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'clearing history changed the active project');
       await click(historyToggle);
       await until(() => val('window.anyway.settings.get().then(s => !s.rememberWorkspaceHistory)'), 'History toggle did not turn off');
       await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
@@ -592,7 +593,14 @@ try {
       await click(historyToggle);
       await until(() => val('window.anyway.settings.get().then(s => s.rememberWorkspaceHistory)'), 'History toggle did not turn back on');
       await key('Escape','Escape',27);
-      await until(() => has('.tree-row'), 'workspace unexpectedly closed');
+      await until(async () => !(await has('.settings-page')), 'Escape did not close Settings');
+      // The previous regression deliberately left the sidebar on Source Control.
+      // Assert the current project before doing anything that could reopen it.
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'active project was lost');
+      if (await has('button[title="Back to files"]')) await click('button[title="Back to files"]');
+      await until(() => has('.tree-row'), 'workspace files did not return');
+      await open('sample.ts');
+      assert.equal(readFileSync(file('sample.ts'), 'utf8'), beforePrivacy);
       await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
       const resumed = await val('window.anyway.settings.get()');
       assert.equal(resumed.lastFolder, project);

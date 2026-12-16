@@ -61,6 +61,19 @@ jobs:
           if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
           if (($env:GITHUB_HEAD_REF -eq 'feature/workspace-privacy') -or ($env:GITHUB_REF_NAME -eq 'feature/workspace-privacy')) { $env:ANYWAY_CHECK_WORKSPACE_PRIVACY = '1' }
           node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:ANYWAY_CHECK_WORKSPACE_PRIVACY -eq '1') {
+            $sha = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
+            $blocked = $false
+            try {
+              & desktop/scripts/verify-public-windows.ps1 -Installer $installer.FullName -InstalledEditor (Join-Path $dest 'Anyway.exe') -ExpectedSha256 $sha -ExpectedPublisher 'CI fixture: no publisher'
+            } catch {
+              if ($_.Exception.Message -notmatch '^Public release blocked: .* no valid publisher signature \(NotSigned\)') { throw }
+              Write-Output 'Public release gate rejected the unsigned installer as expected.'
+              $blocked = $true
+            }
+            if (-not $blocked) { throw 'Public release verification unexpectedly accepted the unsigned fixture.' }
+          }
       - name: Hash the tested 0.1.2 candidate
         if: github.ref_name == 'feature/desktop-responsive-tab'
         shell: pwsh
