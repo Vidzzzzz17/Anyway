@@ -71,3 +71,9 @@ test("settings migration replaces the old file without a plaintext backup", (t) 
   assert.equal(unpackHistory(JSON.parse(disk), os).data.lastFolder, folder);
   assert.deepEqual(readdirSync(dir), ["settings.json"]);
 });
+
+test("turning off workspace history omits even a previously locked encrypted history", () => {
+  const saved = { ...old, workspaceHistoryEnc: "saved-opaque-ciphertext", rememberWorkspaceHistory: false };
+  const outgoing = packSettings(saved, { isEncryptionAvailable: () => false }, true);
+  assert.deepEqual(outgoing, { theme: "dark", apiKeyEnc: "previous-key-blob", rememberWorkspaceHistory: false });
+});

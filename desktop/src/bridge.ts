@@ -109,6 +109,7 @@ export type Settings = {
   fontSize: number;
   defaultMode: "Agent" | "Plan";
   autoOpenFolder: boolean;
+  rememberWorkspaceHistory: boolean;
   recentFolders: string[];
   lastFolder: string | null;
   version: string;
@@ -246,6 +247,8 @@ export type AnywayApi = {
   };
   settings: {
     get: () => Promise<Settings>;
+    setWorkspaceHistory: (enabled: boolean) => Promise<Settings>;
+    clearWorkspaceHistory: () => Promise<Settings>;
     setKey: (provider: AiProvider, key: string) => Promise<Settings>;
     clearKey: (provider: AiProvider) => Promise<Settings>;
     setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder">>) => Promise<Settings>;

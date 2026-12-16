@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
   push:
-    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test, feature/test-failure-source, feature/desktop-source-control, feature/desktop-reviewed-replace, security/desktop-release-hardening]
+    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test, feature/test-failure-source, feature/desktop-source-control, feature/desktop-reviewed-replace, security/desktop-release-hardening, feature/workspace-privacy]
 
 permissions:
   contents: read
@@ -43,6 +43,10 @@ jobs:
         if: github.head_ref == 'security/desktop-release-hardening' || github.ref_name == 'security/desktop-release-hardening'
         run: npm version 0.1.11 --no-git-tag-version
         working-directory: desktop
+      - name: Version the private workspace privacy candidate
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        run: npm version 0.1.12 --no-git-tag-version
+        working-directory: desktop
       - run: npx electron-builder --win nsis --publish never
         working-directory: desktop
         env:
@@ -55,6 +59,7 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP 'AnywayReviewInstall'
           $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
           if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          if (($env:GITHUB_HEAD_REF -eq 'feature/workspace-privacy') -or ($env:GITHUB_REF_NAME -eq 'feature/workspace-privacy')) { $env:ANYWAY_CHECK_WORKSPACE_PRIVACY = '1' }
           node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')
       - name: Hash the tested 0.1.2 candidate
         if: github.ref_name == 'feature/desktop-responsive-tab'
@@ -146,5 +151,25 @@ jobs:
           if-no-files-found: error
           path: |
             desktop/release/Anyway-Setup-0.1.11-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+      - name: Hash the private workspace privacy installer
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.12-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.12'; sha256 = $sha } |
+            ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        with:
+          name: anyway-0.1.12-private-workspace-privacy
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.12-x64.exe
             desktop/release/SHA256SUMS.txt
             desktop/release/BUILD-PROVENANCE.json

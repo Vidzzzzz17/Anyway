@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld("anyway", {
   },
   settings: {
     get: () => invoke("settings:get"),
+    setWorkspaceHistory: (enabled) => invoke("settings:setWorkspaceHistory", enabled),
+    clearWorkspaceHistory: () => invoke("settings:clearWorkspaceHistory"),
     setKey: (provider, key) => invoke("settings:setKey", provider, key),
     clearKey: (provider) => invoke("settings:clearKey", provider),
     setPreference: (patch) => invoke("settings:setPreference", patch),

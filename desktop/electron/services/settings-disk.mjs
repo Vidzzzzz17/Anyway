@@ -52,6 +52,7 @@ export function unpackHistory(raw, storage) {
 export function packSettings(settings, storage, lockedHistory = false) {
   const { recentFolders, lastFolder, workspaceHistoryEnc, ...safe } = settings;
   const data = history({ recentFolders, lastFolder });
+  if (safe.rememberWorkspaceHistory === false) return safe;
   if (lockedHistory) {
     // A transient OS error must not overwrite the existing encrypted history.
     safe.workspaceHistoryEnc = workspaceHistoryEnc;

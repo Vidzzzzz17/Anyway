@@ -262,6 +262,8 @@ function registerIpc(win) {
   handle("ai:models", () => ai.models());
 
   handle("settings:get", () => settings.publicSettings());
+  handle("settings:setWorkspaceHistory", (enabled) => settings.setWorkspaceHistory(enabled));
+  handle("settings:clearWorkspaceHistory", () => settings.clearWorkspaceHistory());
   handle("settings:setKey", (provider, key) => settings.setKey(provider, key));
   handle("settings:clearKey", (provider) => settings.clearKey(provider));
   handle("settings:setPreference", (patch) => settings.setPreference(patch));
