@@ -25,10 +25,13 @@ export function readSettings() {
   if (!disk || typeof disk !== "object" || Array.isArray(disk)) {
     throw new Error("Anyway couldn’t read settings; the saved file was left unchanged.");
   }
-  const { data, locked } = unpackHistory(disk, safeStorage);
+  const enabled = disk.rememberWorkspaceHistory !== false;
+  const { data, locked } = enabled ? unpackHistory(disk, safeStorage) :
+    { data: { recentFolders: [], lastFolder: null }, locked: false };
   lockedHistory = locked;
   cache = { ...disk, ...data };
-  if (Object.hasOwn(disk, "recentFolders") || Object.hasOwn(disk, "lastFolder")) {
+  if (Object.hasOwn(disk, "recentFolders") || Object.hasOwn(disk, "lastFolder") ||
+      (!enabled && Object.hasOwn(disk, "workspaceHistoryEnc"))) {
     try { persist(); } catch { /* Leave the original untouched if migration cannot complete. */ }
   }
   return cache;
@@ -102,8 +105,45 @@ export function setPreference(patch) {
   return publicSettings();
 }
 
+export function setWorkspaceHistory(enabled) {
+  if (typeof enabled !== "boolean") throw new Error("Choose whether Anyway remembers workspace history.");
+  readSettings();
+  const previous = cache;
+  const wasLocked = lockedHistory;
+  cache = { ...previous, rememberWorkspaceHistory: enabled };
+  if (!enabled) eraseHistoryFromCache();
+  try { persist(); } catch (error) {
+    cache = previous;
+    lockedHistory = wasLocked;
+    throw error;
+  }
+  return publicSettings();
+}
+
+export function clearWorkspaceHistory() {
+  readSettings();
+  const previous = cache;
+  const wasLocked = lockedHistory;
+  cache = { ...previous };
+  eraseHistoryFromCache();
+  try { persist(); } catch (error) {
+    cache = previous;
+    lockedHistory = wasLocked;
+    throw error;
+  }
+  return publicSettings();
+}
+
+function eraseHistoryFromCache() {
+  delete cache.workspaceHistoryEnc;
+  cache.recentFolders = [];
+  cache.lastFolder = null;
+  lockedHistory = false;
+}
+
 export function touchFolder(folder) {
   const s = readSettings();
+  if (s.rememberWorkspaceHistory === false) return;
   const recent = [folder, ...(s.recentFolders ?? []).filter((f) => f !== folder)].slice(0, 8);
   s.recentFolders = recent;
   s.lastFolder = folder;
@@ -131,7 +171,8 @@ export function publicSettings() {
     ollamaUrl: typeof s.ollamaUrl === "string" && s.ollamaUrl ? s.ollamaUrl : DEFAULT_OLLAMA_URL,
     fontSize: Number.isFinite(s.fontSize) ? s.fontSize : 13,
     defaultMode: s.defaultMode === "Plan" ? "Plan" : "Agent",
-    autoOpenFolder: s.autoOpenFolder !== false,
+    autoOpenFolder: s.rememberWorkspaceHistory !== false && s.autoOpenFolder !== false,
+    rememberWorkspaceHistory: s.rememberWorkspaceHistory !== false,
     recentFolders: s.recentFolders ?? [],
     lastFolder: s.lastFolder ?? null,
     version: app.getVersion(),

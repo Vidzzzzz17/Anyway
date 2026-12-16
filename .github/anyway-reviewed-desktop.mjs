@@ -567,6 +567,46 @@ try {
     assert.equal(readFileSync(file('leave out.txt'), 'utf8'), 'not for commit');
     assert(await has('.git-push-button'), 'GitHub push control not present');
   });
+  if (process.env.ANYWAY_CHECK_WORKSPACE_PRIVACY === '1') {
+    await phase('Privacy settings clear or stop remembering workspace paths without closing the workspace', async () => {
+      const beforePrivacy = readFileSync(file('sample.ts'), 'utf8');
+      await click('button[title="Settings (Ctrl+,)"]');
+      await until(() => has('.settings-nav-item'), 'Settings did not open');
+      await click('.settings-nav-item', 'Privacy');
+      const historyToggle = 'button[aria-label="Remember recent workspaces"]';
+      await until(() => has(historyToggle), 'Privacy controls did not render');
+      await click('.settings-content button', 'Clear history');
+      await until(() => val('window.anyway.settings.get().then(s => s.lastFolder === null)'), 'Clear history did not clear paths');
+      const cleared = await val('window.anyway.settings.get()');
+      assert.equal(cleared.rememberWorkspaceHistory, true);
+      assert.equal(cleared.lastFolder, null);
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'clearing history changed the active project');
+      await click(historyToggle);
+      await until(() => val('window.anyway.settings.get().then(s => !s.rememberWorkspaceHistory)'), 'History toggle did not turn off');
+      await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
+      const disabled = await val('window.anyway.settings.get()');
+      assert.equal(disabled.rememberWorkspaceHistory, false);
+      assert.equal(disabled.autoOpenFolder, false);
+      assert.deepEqual(disabled.recentFolders, []);
+      assert.equal(Object.hasOwn(JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8')), 'workspaceHistoryEnc'), false);
+      assert.equal(readFileSync(file('sample.ts'), 'utf8'), beforePrivacy);
+      await click(historyToggle);
+      await until(() => val('window.anyway.settings.get().then(s => s.rememberWorkspaceHistory)'), 'History toggle did not turn back on');
+      await key('Escape','Escape',27);
+      await until(async () => !(await has('.settings-page')), 'Escape did not close Settings');
+      // The previous regression deliberately left the sidebar on Source Control.
+      // Assert the current project before doing anything that could reopen it.
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'active project was lost');
+      if (await has('button[title="Back to files"]')) await click('button[title="Back to files"]');
+      await until(() => has('.tree-row'), 'workspace files did not return');
+      await open('sample.ts');
+      assert.equal(readFileSync(file('sample.ts'), 'utf8'), beforePrivacy);
+      await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
+      const resumed = await val('window.anyway.settings.get()');
+      assert.equal(resumed.lastFolder, project);
+      assert.equal(typeof JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8')).workspaceHistoryEnc, 'string');
+    });
+  }
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==19)process.exitCode=1;
+  if(checks.length!==(process.env.ANYWAY_CHECK_WORKSPACE_PRIVACY === "1" ? 20 : 19))process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}
