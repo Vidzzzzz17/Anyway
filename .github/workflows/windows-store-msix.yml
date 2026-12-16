@@ -1,0 +1,72 @@
+name: Anyway Windows Store MSIX
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/anyway-reviewed-desktop.mjs'
+      - '.github/workflows/windows-store-msix.yml'
+  push:
+    branches: [release/windows-store-msix]
+  workflow_dispatch:
+    inputs:
+      package_name:
+        description: Product identity > Package/Identity/Name
+        required: true
+      publisher:
+        description: Product identity > Package/Identity/Publisher
+        required: true
+      publisher_display_name:
+        description: Product identity > Package/Properties/PublisherDisplayName
+        required: true
+      version:
+        description: Four-part Store package version (for example, 1.0.0.0)
+        required: true
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: node --test desktop/tests/msix-manifest.test.mjs
+      - name: Install locked desktop dependencies
+        run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+      - name: Build unpacked Windows x64 editor
+        run: npx --no-install electron-builder --win --x64 --dir --publish never
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Package and test unsigned MSIX fixture
+        if: github.event_name != 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          & desktop/scripts/package-store-msix.ps1 -Mode fixture -PackageName 'Substrate.Anyway.CiFixture' -Publisher 'CN=Anyway CI Fixture' -PublisherDisplayName 'Anyway CI Fixture' -Version '1.0.0.0' -VerifyEditor
+      - name: Package and test Store identity MSIX
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          MSIX_PACKAGE_NAME: ${{ inputs.package_name }}
+          MSIX_PUBLISHER: ${{ inputs.publisher }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ inputs.publisher_display_name }}
+          MSIX_VERSION: ${{ inputs.version }}
+        run: |
+          & desktop/scripts/package-store-msix.ps1 -Mode store -PackageName $env:MSIX_PACKAGE_NAME -Publisher $env:MSIX_PUBLISHER -PublisherDisplayName $env:MSIX_PUBLISHER_DISPLAY_NAME -Version $env:MSIX_VERSION -VerifyEditor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event_name == 'workflow_dispatch' && 'anyway-store-msix-candidate' || 'anyway-store-msix-fixture-not-for-submission' }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Store-*.msix
+            desktop/release/Anyway-Store-*.msix.sha256
