@@ -10,23 +10,76 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as AgentRouteImport } from './routes/agent'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as ChangelogRouteImport } from './routes/changelog'
+import { Route as CompareRouteImport } from './routes/compare'
+import { Route as CompatibilityRouteImport } from './routes/compatibility'
+import { Route as DeployRouteImport } from './routes/deploy'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as EditorRouteImport } from './routes/editor'
+import { Route as ExamplesRouteImport } from './routes/examples'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FeaturesRouteImport } from './routes/features'
+import { Route as FieldNotesRouteImport } from './routes/field-notes'
+import { Route as JournalRouteImport } from './routes/journal'
+import { Route as KnownIssuesRouteImport } from './routes/known-issues'
+import { Route as LearnRouteImport } from './routes/learn'
+import { Route as ModelsAndPrivacyRouteImport } from './routes/models-and-privacy'
+import { Route as OfflineRouteImport } from './routes/offline'
 import { Route as ProductRouteImport } from './routes/product'
+import { Route as QuickstartRouteImport } from './routes/quickstart'
 import { Route as RecommendRouteImport } from './routes/recommend'
+import { Route as RoadmapRouteImport } from './routes/roadmap'
+import { Route as ShortcutsRouteImport } from './routes/shortcuts'
+import { Route as SourceControlRouteImport } from './routes/source-control'
+import { Route as SwitchRouteImport } from './routes/switch'
+import { Route as TabCompletionRouteImport } from './routes/tab-completion'
 import { Route as TeamsRouteImport } from './routes/teams'
+import { Route as TestingDebuggingRouteImport } from './routes/testing-debugging'
+import { Route as TroubleshootingRouteImport } from './routes/troubleshooting'
+import { Route as TrustRouteImport } from './routes/trust'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentRoute = AgentRouteImport.update({
+  id: '/agent',
+  path: '/agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppRoute = AppRouteImport.update({
   id: '/app',
   path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangelogRoute = ChangelogRouteImport.update({
+  id: '/changelog',
+  path: '/changelog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompatibilityRoute = CompatibilityRouteImport.update({
+  id: '/compatibility',
+  path: '/compatibility',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeployRoute = DeployRouteImport.update({
+  id: '/deploy',
+  path: '/deploy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsRoute = DocsRouteImport.update({
@@ -39,6 +92,16 @@ const DownloadRoute = DownloadRouteImport.update({
   path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EditorRoute = EditorRouteImport.update({
+  id: '/editor',
+  path: '/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExamplesRoute = ExamplesRouteImport.update({
+  id: '/examples',
+  path: '/examples',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FaqRoute = FaqRouteImport.update({
   id: '/faq',
   path: '/faq',
@@ -49,9 +112,44 @@ const FeaturesRoute = FeaturesRouteImport.update({
   path: '/features',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FieldNotesRoute = FieldNotesRouteImport.update({
+  id: '/field-notes',
+  path: '/field-notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JournalRoute = JournalRouteImport.update({
+  id: '/journal',
+  path: '/journal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KnownIssuesRoute = KnownIssuesRouteImport.update({
+  id: '/known-issues',
+  path: '/known-issues',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LearnRoute = LearnRouteImport.update({
+  id: '/learn',
+  path: '/learn',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ModelsAndPrivacyRoute = ModelsAndPrivacyRouteImport.update({
+  id: '/models-and-privacy',
+  path: '/models-and-privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OfflineRoute = OfflineRouteImport.update({
+  id: '/offline',
+  path: '/offline',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProductRoute = ProductRouteImport.update({
   id: '/product',
   path: '/product',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QuickstartRoute = QuickstartRouteImport.update({
+  id: '/quickstart',
+  path: '/quickstart',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RecommendRoute = RecommendRouteImport.update({
@@ -59,92 +157,293 @@ const RecommendRoute = RecommendRouteImport.update({
   path: '/recommend',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RoadmapRoute = RoadmapRouteImport.update({
+  id: '/roadmap',
+  path: '/roadmap',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShortcutsRoute = ShortcutsRouteImport.update({
+  id: '/shortcuts',
+  path: '/shortcuts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SourceControlRoute = SourceControlRouteImport.update({
+  id: '/source-control',
+  path: '/source-control',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SwitchRoute = SwitchRouteImport.update({
+  id: '/switch',
+  path: '/switch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TabCompletionRoute = TabCompletionRouteImport.update({
+  id: '/tab-completion',
+  path: '/tab-completion',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TeamsRoute = TeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestingDebuggingRoute = TestingDebuggingRouteImport.update({
+  id: '/testing-debugging',
+  path: '/testing-debugging',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TroubleshootingRoute = TroubleshootingRouteImport.update({
+  id: '/troubleshooting',
+  path: '/troubleshooting',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrustRoute = TrustRouteImport.update({
+  id: '/trust',
+  path: '/trust',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/agent': typeof AgentRoute
   '/app': typeof AppRoute
+  '/changelog': typeof ChangelogRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
+  '/deploy': typeof DeployRoute
   '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/editor': typeof EditorRoute
+  '/examples': typeof ExamplesRoute
   '/faq': typeof FaqRoute
   '/features': typeof FeaturesRoute
+  '/field-notes': typeof FieldNotesRoute
+  '/journal': typeof JournalRoute
+  '/known-issues': typeof KnownIssuesRoute
+  '/learn': typeof LearnRoute
+  '/models-and-privacy': typeof ModelsAndPrivacyRoute
+  '/offline': typeof OfflineRoute
   '/product': typeof ProductRoute
+  '/quickstart': typeof QuickstartRoute
   '/recommend': typeof RecommendRoute
+  '/roadmap': typeof RoadmapRoute
+  '/shortcuts': typeof ShortcutsRoute
+  '/source-control': typeof SourceControlRoute
+  '/switch': typeof SwitchRoute
+  '/tab-completion': typeof TabCompletionRoute
   '/teams': typeof TeamsRoute
+  '/testing-debugging': typeof TestingDebuggingRoute
+  '/troubleshooting': typeof TroubleshootingRoute
+  '/trust': typeof TrustRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/agent': typeof AgentRoute
   '/app': typeof AppRoute
+  '/changelog': typeof ChangelogRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
+  '/deploy': typeof DeployRoute
   '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/editor': typeof EditorRoute
+  '/examples': typeof ExamplesRoute
   '/faq': typeof FaqRoute
   '/features': typeof FeaturesRoute
+  '/field-notes': typeof FieldNotesRoute
+  '/journal': typeof JournalRoute
+  '/known-issues': typeof KnownIssuesRoute
+  '/learn': typeof LearnRoute
+  '/models-and-privacy': typeof ModelsAndPrivacyRoute
+  '/offline': typeof OfflineRoute
   '/product': typeof ProductRoute
+  '/quickstart': typeof QuickstartRoute
   '/recommend': typeof RecommendRoute
+  '/roadmap': typeof RoadmapRoute
+  '/shortcuts': typeof ShortcutsRoute
+  '/source-control': typeof SourceControlRoute
+  '/switch': typeof SwitchRoute
+  '/tab-completion': typeof TabCompletionRoute
   '/teams': typeof TeamsRoute
+  '/testing-debugging': typeof TestingDebuggingRoute
+  '/troubleshooting': typeof TroubleshootingRoute
+  '/trust': typeof TrustRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/agent': typeof AgentRoute
   '/app': typeof AppRoute
+  '/changelog': typeof ChangelogRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
+  '/deploy': typeof DeployRoute
   '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/editor': typeof EditorRoute
+  '/examples': typeof ExamplesRoute
   '/faq': typeof FaqRoute
   '/features': typeof FeaturesRoute
+  '/field-notes': typeof FieldNotesRoute
+  '/journal': typeof JournalRoute
+  '/known-issues': typeof KnownIssuesRoute
+  '/learn': typeof LearnRoute
+  '/models-and-privacy': typeof ModelsAndPrivacyRoute
+  '/offline': typeof OfflineRoute
   '/product': typeof ProductRoute
+  '/quickstart': typeof QuickstartRoute
   '/recommend': typeof RecommendRoute
+  '/roadmap': typeof RoadmapRoute
+  '/shortcuts': typeof ShortcutsRoute
+  '/source-control': typeof SourceControlRoute
+  '/switch': typeof SwitchRoute
+  '/tab-completion': typeof TabCompletionRoute
   '/teams': typeof TeamsRoute
+  '/testing-debugging': typeof TestingDebuggingRoute
+  '/troubleshooting': typeof TroubleshootingRoute
+  '/trust': typeof TrustRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
+    | '/agent'
     | '/app'
+    | '/changelog'
+    | '/compare'
+    | '/compatibility'
+    | '/deploy'
     | '/docs'
     | '/download'
+    | '/editor'
+    | '/examples'
     | '/faq'
     | '/features'
+    | '/field-notes'
+    | '/journal'
+    | '/known-issues'
+    | '/learn'
+    | '/models-and-privacy'
+    | '/offline'
     | '/product'
+    | '/quickstart'
     | '/recommend'
+    | '/roadmap'
+    | '/shortcuts'
+    | '/source-control'
+    | '/switch'
+    | '/tab-completion'
     | '/teams'
+    | '/testing-debugging'
+    | '/troubleshooting'
+    | '/trust'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
+    | '/agent'
     | '/app'
+    | '/changelog'
+    | '/compare'
+    | '/compatibility'
+    | '/deploy'
     | '/docs'
     | '/download'
+    | '/editor'
+    | '/examples'
     | '/faq'
     | '/features'
+    | '/field-notes'
+    | '/journal'
+    | '/known-issues'
+    | '/learn'
+    | '/models-and-privacy'
+    | '/offline'
     | '/product'
+    | '/quickstart'
     | '/recommend'
+    | '/roadmap'
+    | '/shortcuts'
+    | '/source-control'
+    | '/switch'
+    | '/tab-completion'
     | '/teams'
+    | '/testing-debugging'
+    | '/troubleshooting'
+    | '/trust'
   id:
     | '__root__'
     | '/'
+    | '/about'
+    | '/agent'
     | '/app'
+    | '/changelog'
+    | '/compare'
+    | '/compatibility'
+    | '/deploy'
     | '/docs'
     | '/download'
+    | '/editor'
+    | '/examples'
     | '/faq'
     | '/features'
+    | '/field-notes'
+    | '/journal'
+    | '/known-issues'
+    | '/learn'
+    | '/models-and-privacy'
+    | '/offline'
     | '/product'
+    | '/quickstart'
     | '/recommend'
+    | '/roadmap'
+    | '/shortcuts'
+    | '/source-control'
+    | '/switch'
+    | '/tab-completion'
     | '/teams'
+    | '/testing-debugging'
+    | '/troubleshooting'
+    | '/trust'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
+  AgentRoute: typeof AgentRoute
   AppRoute: typeof AppRoute
+  ChangelogRoute: typeof ChangelogRoute
+  CompareRoute: typeof CompareRoute
+  CompatibilityRoute: typeof CompatibilityRoute
+  DeployRoute: typeof DeployRoute
   DocsRoute: typeof DocsRoute
   DownloadRoute: typeof DownloadRoute
+  EditorRoute: typeof EditorRoute
+  ExamplesRoute: typeof ExamplesRoute
   FaqRoute: typeof FaqRoute
   FeaturesRoute: typeof FeaturesRoute
+  FieldNotesRoute: typeof FieldNotesRoute
+  JournalRoute: typeof JournalRoute
+  KnownIssuesRoute: typeof KnownIssuesRoute
+  LearnRoute: typeof LearnRoute
+  ModelsAndPrivacyRoute: typeof ModelsAndPrivacyRoute
+  OfflineRoute: typeof OfflineRoute
   ProductRoute: typeof ProductRoute
+  QuickstartRoute: typeof QuickstartRoute
   RecommendRoute: typeof RecommendRoute
+  RoadmapRoute: typeof RoadmapRoute
+  ShortcutsRoute: typeof ShortcutsRoute
+  SourceControlRoute: typeof SourceControlRoute
+  SwitchRoute: typeof SwitchRoute
+  TabCompletionRoute: typeof TabCompletionRoute
   TeamsRoute: typeof TeamsRoute
+  TestingDebuggingRoute: typeof TestingDebuggingRoute
+  TroubleshootingRoute: typeof TroubleshootingRoute
+  TrustRoute: typeof TrustRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -156,11 +455,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agent': {
+      id: '/agent'
+      path: '/agent'
+      fullPath: '/agent'
+      preLoaderRoute: typeof AgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/app': {
       id: '/app'
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/changelog': {
+      id: '/changelog'
+      path: '/changelog'
+      fullPath: '/changelog'
+      preLoaderRoute: typeof ChangelogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compatibility': {
+      id: '/compatibility'
+      path: '/compatibility'
+      fullPath: '/compatibility'
+      preLoaderRoute: typeof CompatibilityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deploy': {
+      id: '/deploy'
+      path: '/deploy'
+      fullPath: '/deploy'
+      preLoaderRoute: typeof DeployRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs': {
@@ -177,6 +518,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/editor': {
+      id: '/editor'
+      path: '/editor'
+      fullPath: '/editor'
+      preLoaderRoute: typeof EditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/examples': {
+      id: '/examples'
+      path: '/examples'
+      fullPath: '/examples'
+      preLoaderRoute: typeof ExamplesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/faq': {
       id: '/faq'
       path: '/faq'
@@ -191,11 +546,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FeaturesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/field-notes': {
+      id: '/field-notes'
+      path: '/field-notes'
+      fullPath: '/field-notes'
+      preLoaderRoute: typeof FieldNotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/journal': {
+      id: '/journal'
+      path: '/journal'
+      fullPath: '/journal'
+      preLoaderRoute: typeof JournalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/known-issues': {
+      id: '/known-issues'
+      path: '/known-issues'
+      fullPath: '/known-issues'
+      preLoaderRoute: typeof KnownIssuesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/learn': {
+      id: '/learn'
+      path: '/learn'
+      fullPath: '/learn'
+      preLoaderRoute: typeof LearnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/models-and-privacy': {
+      id: '/models-and-privacy'
+      path: '/models-and-privacy'
+      fullPath: '/models-and-privacy'
+      preLoaderRoute: typeof ModelsAndPrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/offline': {
+      id: '/offline'
+      path: '/offline'
+      fullPath: '/offline'
+      preLoaderRoute: typeof OfflineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/product': {
       id: '/product'
       path: '/product'
       fullPath: '/product'
       preLoaderRoute: typeof ProductRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/quickstart': {
+      id: '/quickstart'
+      path: '/quickstart'
+      fullPath: '/quickstart'
+      preLoaderRoute: typeof QuickstartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/recommend': {
@@ -205,6 +609,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RecommendRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/roadmap': {
+      id: '/roadmap'
+      path: '/roadmap'
+      fullPath: '/roadmap'
+      preLoaderRoute: typeof RoadmapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shortcuts': {
+      id: '/shortcuts'
+      path: '/shortcuts'
+      fullPath: '/shortcuts'
+      preLoaderRoute: typeof ShortcutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/source-control': {
+      id: '/source-control'
+      path: '/source-control'
+      fullPath: '/source-control'
+      preLoaderRoute: typeof SourceControlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/switch': {
+      id: '/switch'
+      path: '/switch'
+      fullPath: '/switch'
+      preLoaderRoute: typeof SwitchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tab-completion': {
+      id: '/tab-completion'
+      path: '/tab-completion'
+      fullPath: '/tab-completion'
+      preLoaderRoute: typeof TabCompletionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/teams': {
       id: '/teams'
       path: '/teams'
@@ -212,19 +651,63 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/testing-debugging': {
+      id: '/testing-debugging'
+      path: '/testing-debugging'
+      fullPath: '/testing-debugging'
+      preLoaderRoute: typeof TestingDebuggingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/troubleshooting': {
+      id: '/troubleshooting'
+      path: '/troubleshooting'
+      fullPath: '/troubleshooting'
+      preLoaderRoute: typeof TroubleshootingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/trust': {
+      id: '/trust'
+      path: '/trust'
+      fullPath: '/trust'
+      preLoaderRoute: typeof TrustRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
+  AgentRoute: AgentRoute,
   AppRoute: AppRoute,
+  ChangelogRoute: ChangelogRoute,
+  CompareRoute: CompareRoute,
+  CompatibilityRoute: CompatibilityRoute,
+  DeployRoute: DeployRoute,
   DocsRoute: DocsRoute,
   DownloadRoute: DownloadRoute,
+  EditorRoute: EditorRoute,
+  ExamplesRoute: ExamplesRoute,
   FaqRoute: FaqRoute,
   FeaturesRoute: FeaturesRoute,
+  FieldNotesRoute: FieldNotesRoute,
+  JournalRoute: JournalRoute,
+  KnownIssuesRoute: KnownIssuesRoute,
+  LearnRoute: LearnRoute,
+  ModelsAndPrivacyRoute: ModelsAndPrivacyRoute,
+  OfflineRoute: OfflineRoute,
   ProductRoute: ProductRoute,
+  QuickstartRoute: QuickstartRoute,
   RecommendRoute: RecommendRoute,
+  RoadmapRoute: RoadmapRoute,
+  ShortcutsRoute: ShortcutsRoute,
+  SourceControlRoute: SourceControlRoute,
+  SwitchRoute: SwitchRoute,
+  TabCompletionRoute: TabCompletionRoute,
   TeamsRoute: TeamsRoute,
+  TestingDebuggingRoute: TestingDebuggingRoute,
+  TroubleshootingRoute: TroubleshootingRoute,
+  TrustRoute: TrustRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

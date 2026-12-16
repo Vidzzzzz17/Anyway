@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 const links = [
   { to: "/product", label: "Product" },
   { to: "/features", label: "Features" },
-  { to: "/teams", label: "Teams" },
-  { to: "/docs", label: "Docs" },
+  { to: "/learn", label: "Learn" },
+  { to: "/changelog", label: "Changelog" },
 ] as const;
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
@@ -16,7 +16,7 @@ export function SiteHeader() {
   return (
     <header className="site-nav">
       <Link className="announcement" to="/product">
-        Anyway · Review-first browser workspace <ArrowRight />
+        Anyway · Review before you apply <ArrowRight />
       </Link>
       <div className="nav-inner">
         <Link to="/" aria-label="Anyway home">
@@ -82,9 +82,11 @@ export function SiteFooter() {
           </div>
           <div>
             <h4>Resources</h4>
-            <Link to="/docs">Getting started</Link>
+            <Link to="/docs">Documentation</Link>
             <Link to="/download">System requirements</Link>
             <Link to="/faq">FAQ</Link>
+            <Link to="/known-issues">Known issues</Link>
+            <Link to="/about">About Anyway</Link>
           </div>
         </nav>
         <div className="copyright">

@@ -1031,7 +1031,8 @@
   .ws-agent {
     width: 100%;
   }
-  .ws-ide:has(.ws-agent) .ws-editor {
+  .ws-ide:not(.ws-reviewing):has(.ws-agent) .ws-editor,
+  .ws-ide.ws-reviewing .ws-agent {
     display: none;
   }
   .ws-status .ws-status-right {
@@ -1094,3 +1095,5 @@
   align-items: center;
   gap: 2px;
 }
+
+.ws-transfer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
