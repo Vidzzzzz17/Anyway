@@ -149,7 +149,7 @@ click "Local AI prompt"
 adb shell input text 'What%sis%s2+2?%sReply%swith%sonly%sthe%snumber.'
 click "Open local model"
 has "What is 2+2? Reply with only the number."
-adb shell input keyevent 4
+if adb shell dumpsys input_method | grep -Fq "mInputShown=true"; then adb shell input keyevent 4; fi
 click "Generate on this device"
 for attempt in $(seq 1 60); do
   sleep 3
@@ -158,6 +158,8 @@ for attempt in $(seq 1 60); do
   if grep -q "Failed:" "$RUNNER_TEMP/anyway-ui.xml"; then cat "$RUNNER_TEMP/anyway-ui.xml"; exit 1; fi
 done
 has "Generated locally; review before returning."
+adb shell input swipe 540 1600 540 450 400
+ui
 python3 - "$RUNNER_TEMP/anyway-ui.xml" <<'PY'
 import sys,xml.etree.ElementTree as E,re
 nodes=list(E.parse(sys.argv[1]).iter("node"))
