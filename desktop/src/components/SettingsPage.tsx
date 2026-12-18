@@ -256,6 +256,23 @@ export function SettingsPage(props: Props) {
     }
   };
 
+  const embeddedAction = async (action: "download" | "test" | "stop" | "remove") => {
+    setBusy("embedded-" + action);
+    setMessage("embedded")(null);
+    try {
+      if (action === "download") {
+        await api.ai.installEmbedded();
+        await apply({ provider: "embedded", model: "qwen2.5-coder-1.5b-instruct-q4_k_m" });
+      } else if (action === "test") await api.ai.test({ provider: "embedded" });
+      else if (action === "remove") await api.ai.removeEmbedded();
+      else await api.ai.stopEmbedded();
+      await props.onRefreshModels();
+      setMessage("embedded")({ tone: "ok", text: action === "download" ? "Verified downloads saved. Ready to start locally."
+        : action === "test" ? "Local Qwen answered successfully." : action === "remove" ? "Managed downloads removed."
+        : "Local model stopped." });
+    } catch (error) { setMessage("embedded")({ tone: "error", text: errorMessage(error) }); }
+    finally { setBusy(null); }
+  };
   const selectModel = async (model: ModelInfo) => {
     await apply({ provider: model.provider, model: model.id });
     setCustomProvider(model.provider);
@@ -374,7 +391,7 @@ export function SettingsPage(props: Props) {
                     <p>
                       {props.catalog?.ollama.available
                         ? "Ollama is running. Pick an installed model, or use OpenRouter's free catalog with your own key."
-                        : "Start Ollama locally for keyless models, or add an OpenRouter key for free hosted models."}
+                        : "Download Anyway Local without Ollama, use Ollama, or configure a hosted model."}
                     </p>
                   </div>
                   <div className="settings-banner-actions">
@@ -503,7 +520,7 @@ export function SettingsPage(props: Props) {
                   </button>
                 </div>
                 <div className="settings-card">
-                  {(["ollama", "openrouter", "gateway"] as AiProvider[]).map((provider) => {
+                  {(["embedded", "ollama", "openrouter", "gateway"] as AiProvider[]).map((provider) => {
                     const providerInfo = props.catalog?.providers.find((item) => item.id === provider);
                     const list = modelsByProvider.get(provider) ?? [];
                     return (
@@ -529,7 +546,7 @@ export function SettingsPage(props: Props) {
                             className="link-button"
                             onClick={() => void api.shell.openExternal(providerInfo?.docsUrl ?? "https://ollama.com/download")}
                           >
-                            {provider === "ollama" ? "Install" : "Keys"} <ExternalLink size={12} />
+                            {provider === "embedded" ? "Model license" : provider === "ollama" ? "Install" : "Keys"} <ExternalLink size={12} />
                           </button>
                         </div>
                         <div className="model-list">
@@ -558,6 +575,31 @@ export function SettingsPage(props: Props) {
                             ))
                           )}
                         </div>
+                        {provider === "embedded" ? (
+                          <>
+                            <div className="settings-row">
+                              <div>
+                                <div className="settings-row-title">{props.catalog?.embedded?.downloaded ? "Local files downloaded" : "Install free model"}</div>
+                                <div className="settings-row-note">Windows x64 only. One-time download about 1.2–1.6 GB from GitHub and Hugging Face; verified SHA-256. Runs on CPU, no API key and no Ollama. Project text stays on this machine. Small model: best for short explanations and small edits.</div>
+                                <div className="settings-row-note">{props.catalog && !props.catalog.embedded?.supported ? "Unsupported platform." : props.catalog?.embedded?.running ? "Running locally" : "Not running"}</div>
+                              </div>
+                              <div className="settings-row-actions">
+                                {props.catalog?.embedded?.downloaded ? (
+                                  <>
+                                    <button type="button" className="ghost-button" onClick={() => void embeddedAction("test")} disabled={busy !== null}>Test local model</button>
+                                    <button type="button" className="ghost-button" onClick={() => void embeddedAction("stop")} disabled={busy !== null}>Stop</button>
+                                    <button type="button" className="ghost-button danger" onClick={() => void embeddedAction("remove")} disabled={busy !== null}>Remove downloads</button>
+                                  </>
+                                ) : (
+                                  <button type="button" className="primary-button" onClick={() => void embeddedAction("download")} disabled={busy !== null || !props.catalog?.embedded?.supported}>{busy === "embedded-download" ? "Downloading…" : "Download model"}</button>
+                                )}
+                              </div>
+                            </div>
+                            {busy === "embedded-download" ? <div className="settings-row-note">The files may take several minutes to download. <button type="button" className="ghost-button" onClick={() => void api.ai.stopEmbedded()}>Cancel download</button></div> : null}
+                            {props.catalog?.embedded?.supported && !props.catalog.embedded.downloaded ? <div className="settings-row"><button type="button" className="ghost-button danger" disabled={busy !== null} onClick={() => void embeddedAction("remove")}>Clear partial model downloads</button></div> : null}
+                            {note("embedded") ? <div className={`form-message is-${note("embedded")!.tone}`}>{note("embedded")!.text}</div> : null}
+                          </>
+                        ) : null}
                         {provider === "ollama" ? (
                           <>
                             <div className="settings-row is-stacked">

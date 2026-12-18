@@ -1,0 +1,59 @@
+name: Anyway embedded local model
+on:
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/embedded-local-model.yml']
+  push:
+    branches: [feature/embedded-local-model]
+permissions:
+  contents: read
+jobs:
+  real-windows-inference:
+    if: github.head_ref == 'feature/embedded-local-model' || github.ref_name == 'feature/embedded-local-model'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: node --test tests/embedded-engine.test.mjs
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx --no-install electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify real local inference through installed Anyways renderer bridge
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'release/Anyway-Setup-0.1.14-x64.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'AnywayEmbeddedInstall'
+          $profile = Join-Path $env:RUNNER_TEMP 'AnywayEmbeddedProfile'
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_SMOKE_EMBEDDED = '1'
+          $env:ANYWAY_USER_DATA = $profile
+          $app = Start-Process -FilePath (Join-Path $dest 'Anyway.exe') -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $profile 'stdout.log') -RedirectStandardError (Join-Path $profile 'stderr.log')
+          Get-Content -LiteralPath (Join-Path $profile 'stdout.log')
+          Get-Content -LiteralPath (Join-Path $profile 'stderr.log')
+          if ($app.ExitCode -ne 0) { exit $app.ExitCode }
+          if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE EMBEDDED .*"ok":true')) { throw 'Real local inference result missing' }
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($installer.Name)" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.14'; sha256 = $digest; signature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status.ToString(); publication = 'test-only' } | ConvertTo-Json | Set-Content release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anyway-0.1.14-embedded-model-test-only
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.14-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json

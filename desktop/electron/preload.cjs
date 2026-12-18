@@ -77,6 +77,9 @@ contextBridge.exposeInMainWorld("anyway", {
     complete: (payload) => invoke("ai:complete", payload),
     cancelCompletion: (requestId) => invoke("ai:cancelCompletion", requestId),
     models: () => invoke("ai:models"),
+    installEmbedded: () => invoke("ai:installEmbedded"),
+    stopEmbedded: () => invoke("ai:stopEmbedded"),
+    removeEmbedded: () => invoke("ai:removeEmbedded"),
     onProgress: (callback) => listen("ai:progress", callback),
   },
   settings: {

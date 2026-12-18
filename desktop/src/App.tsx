@@ -69,6 +69,7 @@ function resolveModel(catalog: ModelCatalog | null, settings: Settings | null): 
   const sameProvider = models.find((model) => model.provider === settings.provider);
   if (sameProvider) return sameProvider;
   const readyFallback = models.find((model) => {
+    if (model.provider === "embedded") return !!catalog?.embedded?.downloaded;
     if (model.provider === "openrouter") return settings.openrouterKeySet;
     if (model.provider === "gateway") return settings.apiKeySet;
     return true;
@@ -174,6 +175,7 @@ export default function App() {
     if (selectedModel.provider === "ollama") {
       return !!catalog?.ollama.available && !!catalog.models.some((model) => model.provider === "ollama" && model.id === selectedModel.id);
     }
+    if (selectedModel.provider === "embedded") return !!catalog?.embedded?.downloaded;
     if (selectedModel.provider === "openrouter") return settings.openrouterKeySet;
     return settings.apiKeySet;
   }, [catalog, settings, selectedModel]);
@@ -186,6 +188,7 @@ export default function App() {
         return "This Ollama model isn't installed. Pull it or choose an installed one.";
       return null;
     }
+    if (selectedModel.provider === "embedded") return "Download the free built-in model in Settings → Models, then start chatting." ;
     if (selectedModel.provider === "openrouter") return "Add an OpenRouter key to use free hosted models.";
     if (selectedModel.provider === "gateway") return "Add a Vercel AI Gateway key to use this model.";
     return null;
@@ -879,7 +882,9 @@ export default function App() {
     const ready =
       provider === "ollama"
         ? !!catalogRef.current?.ollama.available && !!catalogRef.current.models.some((item) => item.provider === "ollama" && item.id === modelId)
-        : provider === "openrouter"
+        : provider === "embedded"
+          ? !!catalogRef.current?.embedded?.downloaded
+          : provider === "openrouter"
           ? !!stored?.openrouterKeySet
           : !!stored?.apiKeySet;
     if (!ready) {
@@ -888,7 +893,9 @@ export default function App() {
           ? catalogRef.current?.ollama.available
             ? "That Ollama model isn't installed. Pull it or choose an installed model in Settings."
             : "Ollama isn't running. Start it, or choose a hosted model in Settings."
-          : provider === "openrouter"
+          : provider === "embedded"
+            ? "Download the built-in model in Settings → Models."
+            : provider === "openrouter"
             ? "Add an OpenRouter key in Settings, or switch to a free local Ollama model."
             : "Add a Vercel AI Gateway key in Settings, or switch to a free local Ollama model.",
       );
