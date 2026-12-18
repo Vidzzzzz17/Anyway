@@ -20,6 +20,8 @@ public class WidgetSmoke extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle(); AppWidgetHost host=null; int id=-1;
         try{
+            MainActivity.AiSnapshot snap=new MainActivity.AiSnapshot(1L,null,"a","b");
+            if(!snap.matches(1L,null,"a","b")||snap.matches(2L,null,"a","b")||snap.matches(1L,"x","a","b")||snap.matches(1L,null,"a","edited"))throw new AssertionError("AI stale draft guard");
             Context ctx=getTargetContext(); AppWidgetManager manager=AppWidgetManager.getInstance(ctx);
             ComponentName provider=new ComponentName(ctx.getPackageName(),ctx.getPackageName()+".ScratchWidget");
             Activity activity=startActivitySync(new Intent(Intent.ACTION_MAIN).setClassName(ctx.getPackageName(),ctx.getPackageName()+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

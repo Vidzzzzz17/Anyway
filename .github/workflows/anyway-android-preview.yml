@@ -1,7 +1,7 @@
 name: Anyway Android scratch preview
 on:
   push:
-    branches: [feature/android-scratch-widget]
+    branches: [feature/android-local-ai-bridge]
 permissions:
   contents: read
 jobs:
@@ -22,20 +22,20 @@ jobs:
       - name: Build exact separate owner test APK
         working-directory: android
         run: |
-          gradle --no-daemon assembleDebug assembleDebugAndroidTest
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.0.apk"
+          gradle --no-daemon app:assembleDebug app:assembleDebugAndroidTest runtimefixture:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.1.apk"
       - name: Verify installed editor and widget
-        run: bash android/verify-android.sh "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.0.apk" android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+        run: bash android/verify-android.sh "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.1.apk" android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk android/runtimefixture/build/outputs/apk/debug/runtimefixture-debug.apk
       - name: Verify exact artifact digest
         working-directory: ${{ runner.temp }}
         run: |
-          sha256sum Anyway-Scratch-Android-0.1.0.apk > SHA256SUMS.txt
+          sha256sum Anyway-Scratch-Android-0.1.1.apk > SHA256SUMS.txt
           printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
           name: anyway-android-scratch-test
           path: |
-            ${{ runner.temp }}/Anyway-Scratch-Android-0.1.0.apk
+            ${{ runner.temp }}/Anyway-Scratch-Android-0.1.1.apk
             ${{ runner.temp }}/SHA256SUMS.txt
             ${{ runner.temp }}/SOURCE-COMMIT.txt
           if-no-files-found: error
@@ -57,4 +57,4 @@ jobs:
           cd tested
           sha256sum -c SHA256SUMS.txt
           test "$(cat SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
-          gh release create "android-scratch-preview-${GITHUB_SHA:0:7}" Anyway-Scratch-Android-0.1.0.apk SHA256SUMS.txt SOURCE-COMMIT.txt --draft --prerelease --target "$GITHUB_SHA" --title "Anyway Scratch Android owner preview" --notes "Debug-signed test-only APK, no production signature. Offline scratch editor and widget; no full desktop functionality. Exact commit $GITHUB_SHA."
+          gh release create "android-scratch-preview-${GITHUB_SHA:0:7}" Anyway-Scratch-Android-0.1.1.apk SHA256SUMS.txt SOURCE-COMMIT.txt --draft --prerelease --target "$GITHUB_SHA" --title "Anyway Scratch Android owner preview" --notes "Debug-signed test-only APK, no production signature. Offline scratch editor and widget with optional separate local-model app bridge. Bridge tested with simulated fixture only; no runtime weights or real inference proven in this APK. Exact commit $GITHUB_SHA."
