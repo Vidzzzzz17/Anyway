@@ -100,8 +100,10 @@ export default function App() {
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [git, setGit] = useState<GitStatus | null>(null);
+  const [gitBusy, setGitBusy] = useState(false);
   const [commitMessage, setCommitMessage] = useState("");
   const [committing, setCommitting] = useState(false);
+  const [replaceBusy, setReplaceBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -648,6 +650,37 @@ export default function App() {
     }
   };
 
+  const previewReplace = async (replacement: string) => {
+    if (replaceBusy || proposal || agentPhase === "thinking" || proposalWriteInFlight.current) return;
+    const clean = () => !tabsRef.current.some((tab) => tab.content !== tab.saved);
+    if (!clean()) { setNotice("Save or discard open edits before replacing."); return; }
+    const workspace = rootRef.current;
+    const revision = searchRevision.current;
+    const agentId = agentRequestId.current;
+    const id = ++symbolEpoch.current;
+    setReplaceBusy(true);
+    try {
+      const result = await api.fs.replacePreview({ query: searchQuery, replacement, options: searchOptions });
+      if (workspace !== rootRef.current || revision !== searchRevision.current || id !== symbolEpoch.current ||
+          agentId !== agentRequestId.current || !clean()) {
+        setNotice("The search or editor changed. Preview replacements again.");
+        return;
+      }
+      setSurface("editor");
+      setProposal(result);
+      setAgentPlan(result.plan);
+      setAgentSummary(result.summary);
+      setAgentError(null);
+      setAgentResult(null);
+      setAgentPhase("review");
+      setDiffState(proposalDiff(result.files[0]));
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setReplaceBusy(false);
+    }
+  };
+
   const closeTab = useCallback((filePath: string) => {
     const current = tabsRef.current;
     const index = current.findIndex((tab) => tab.path === filePath);
@@ -718,19 +751,38 @@ export default function App() {
     }
   }, []);
 
-  const stageAll = useCallback(async () => {
+  const updateStage = useCallback(async (file?: string, unstage = false) => {
+    setGitBusy(true);
     try {
-      await api.git.stage();
+      if (file && unstage) await api.git.unstage(file);
+      else await api.git.stage(file ? [file] : undefined);
       await refreshGit();
-      setNotice("Staged all changes.");
+      setNotice(unstage ? "Unstaged change." : file ? "Staged change." : "Staged all changes.");
     } catch (error) {
       setNotice(errorMessage(error));
+    } finally {
+      setGitBusy(false);
+    }
+  }, [refreshGit]);
+
+  const push = useCallback(async () => {
+    setGitBusy(true);
+    try {
+      const result = await api.git.push();
+      if (result.pushed) {
+        setNotice(`Pushed ${result.branch} to GitHub.`);
+        await refreshGit();
+      }
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setGitBusy(false);
     }
   }, [refreshGit]);
 
   const commit = useCallback(async () => {
     const message = commitMessage.trim();
-    if (!message) return;
+    if (!message || gitBusy || committing || !git?.atRoot || !git.files.some((file) => file.staged)) return;
     setCommitting(true);
     try {
       const result = await api.git.commit(message);
@@ -742,7 +794,7 @@ export default function App() {
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, refreshGit]);
+  }, [commitMessage, gitBusy, committing, git, refreshGit]);
 
   const runCommand = useCallback(async (command: string) => {
     setTerminalRunning(true);
@@ -964,11 +1016,13 @@ export default function App() {
     }));
     try {
       ensureNoUnsavedEdits(changes);
-      if (proposal.renameToken && tabsRef.current.some((tab) => tab.content !== tab.saved))
-        throw new Error("Save or discard all unsaved workspace edits before applying a rename.");
+      if ((proposal.renameToken || proposal.replaceToken) && tabsRef.current.some((tab) => tab.content !== tab.saved))
+        throw new Error("Save or discard all unsaved workspace edits before applying this workspace change.");
       const { written, failure } = proposal.renameToken
         ? await api.fs.applyRename(proposal.renameToken)
-        : await api.fs.applyReviewed(changes);
+        : proposal.replaceToken
+          ? await api.fs.applyReplace(proposal.replaceToken)
+          : await api.fs.applyReviewed(changes);
       if (rootRef.current?.root !== currentRoot) return;
       if (written.length === 0) throw new Error(failure ?? "No reviewed changes were applied.");
       setTabs((prev) => {
@@ -1001,6 +1055,7 @@ export default function App() {
           : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}. Review the editor, then commit when ready.`,
       );
       if (failure) setNotice(failure);
+      setSearchRefresh((value) => value + 1);
       void refreshGit();
     } catch (error) {
       setNotice(errorMessage(error));
@@ -1034,6 +1089,7 @@ export default function App() {
       setLastApplied(remaining.length ? remaining : null);
       setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
       if (failure) setNotice(failure);
+      setSearchRefresh((value) => value + 1);
       void refreshGit();
     } catch (error) {
       setNotice(errorMessage(error));
@@ -1371,7 +1427,7 @@ export default function App() {
   const diffActions =
     diffState?.kind === "proposal" ? (
       <>
-        {proposal?.renameToken && proposal.files.length > 1 ? (
+        {(proposal?.renameToken || proposal?.replaceToken) && proposal.files.length > 1 ? (
           <select aria-label="Review affected file" value={diffState.filePath}
             onChange={(event) => openProposalDiff(event.target.value)}>
             {proposal.files.map((file) => <option key={file.fileName} value={file.fileName}>
@@ -1518,6 +1574,8 @@ export default function App() {
             onSearchHit={(hit) => void openSearchHit(hit)}
             searchResults={searchResults}
             searching={searching}
+            replaceBusy={replaceBusy || !!proposal || agentPhase === "thinking"}
+            onPreviewReplace={(replacement) => void previewReplace(replacement)}
             onClearSearch={() => {
               ++searchRevision.current;
               setSearchQuery("");
@@ -1529,7 +1587,10 @@ export default function App() {
             onCommit={() => void commit()}
             committing={committing}
             onOpenGitDiff={(path, staged) => void openGitDiff(path, staged)}
-            onStageAll={() => void stageAll()}
+            gitBusy={gitBusy || committing}
+            onPush={() => void push()}
+            onChangeStage={(path, unstage) => void updateStage(path, unstage)}
+            onStageAll={() => void updateStage()}
             onRefreshGit={() => void refreshGit()}
           />
         )}

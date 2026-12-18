@@ -1,0 +1,8 @@
+# Windows release security
+
+- Provider API keys and recent-workspace paths are protected at rest using Electron safeStorage, which uses Windows DPAPI. The editor exposes key presence to the UI, not saved keys. Legacy recent paths migrate in place on first use; the migration creates no plaintext backup and leaves the old file untouched if it cannot complete.
+- This is user-account protection, not full-disk encryption. Another app running as the same Windows user may have access. Project files, Git credentials managed by Git, old backups, and data deliberately sent to a model provider are not encrypted by Anyway.
+- The packaged editor runs in a sandboxed renderer with Node integration disabled. Main-process commands accept calls only from its own top-level app page. User-approved project scripts still run as the local Windows user, outside the renderer sandbox. Do not run them for repositories you do not trust.
+- A private Windows candidate must pass the clean-install workflow, including migration from a plaintext history fixture, storage and clearing of a synthetic key, and the existing reviewed-edit regressions. Public promotion additionally needs an explicit release decision, a verified installer digest and publisher signature decision, and review of dependency advisories and any remaining production sign-in checks.
+
+In **Settings → Privacy**, turn off **Remember recent workspaces** to remove saved paths and stop restoring the last folder. **Clear history** removes stored paths without changing that preference or touching workspace files. These controls do not erase OS-level traces or old backups.

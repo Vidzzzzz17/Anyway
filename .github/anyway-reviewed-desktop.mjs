@@ -151,6 +151,58 @@ try {
   const button=(text)=>click('.agent-card button',text);
   await until(()=>val('[...document.querySelectorAll(".tree-row")].some(x=>x.textContent.includes("sample.ts"))'),'workspace tree not shown');
   report('installed UI opened the synthetic project');
+  await phase('Windows protected settings migration and key storage', async () => {
+    const readSettingsFile = () => JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8'));
+    const migrated = readSettingsFile();
+    assert.equal(Object.hasOwn(migrated, 'lastFolder'), false);
+    assert.equal(Object.hasOwn(migrated, 'recentFolders'), false);
+    assert.equal(typeof migrated.workspaceHistoryEnc, 'string');
+    assert.equal(await val('window.anyway.settings.get().then(s => s.lastFolder)'),
+      project);
+    const key = 'anyway-ci-fake-key-never-sent';
+    const saved = await val('window.anyway.settings.setKey("openrouter", '+JSON.stringify(key)+')');
+    assert.equal(saved.openrouterKeySet, true);
+    assert.equal(Object.hasOwn(saved, 'openrouterKeyEnc'), false);
+    assert.equal(Object.hasOwn(saved, 'workspaceHistoryEnc'), false);
+    const withKey = readSettingsFile();
+    assert.equal(typeof withKey.openrouterKeyEnc, 'string');
+    assert.equal(JSON.stringify(withKey).includes(key), false);
+    await val('window.anyway.settings.clearKey("openrouter")');
+    assert.equal(Object.hasOwn(readSettingsFile(), 'openrouterKeyEnc'), false);
+  });
+  await phase('Workspace Replace previews before write, supports Undo and rejects stale files', async () => {
+    const a='replace-a.txt', b='replace-b.txt', needle='ReplaceMarker_143';
+    writeFileSync(file(a),needle); writeFileSync(file(b),needle);
+    await key('F','KeyF',70,10);
+    const input='input[aria-label="Find in Files"]';
+    await until(()=>has(input),'search panel did not open');
+    await set(input,needle);
+    await until(()=>val('document.querySelectorAll(".search-result").length === 2'),'expected two replacements');
+    await click('.replace-panel summary');
+    await set('#workspace-replacement','NewMarker_143');
+    const preview=()=>click('.replace-panel button','Preview replacements');
+    await preview();
+    await until(async()=>{
+      if (await val('document.body.textContent.includes("Save or discard open edits before replacing.")')) throw Error('The fixture has unsaved edits');
+      return has('select[aria-label="Review affected file"]');
+    },'review file picker not shown');
+    await fresh(a,needle); await fresh(b,needle);
+    await click('.diff-actions button','Accept all');
+    await fresh(a,'NewMarker_143'); await fresh(b,'NewMarker_143');
+    await until(()=>val('document.querySelector(".search-meta")?.textContent.trim() === "0 matches"'),'search did not refresh after Replace');
+    await until(()=>has('.undo-chip'),'replace undo missing');
+    await click('.undo-chip');
+    await fresh(a,needle); await fresh(b,needle);
+    await until(()=>val('!document.querySelector(".replace-panel button")?.disabled && document.querySelectorAll(".search-result").length === 2'),'search did not refresh after Undo');
+    await preview();
+    await until(()=>has('select[aria-label="Review affected file"]'),'second review did not open');
+    writeFileSync(file(b),needle+' external edit');
+    await click('.diff-actions button','Accept all');
+    await until(()=>val('document.body.textContent.includes("Matches or files changed")'),'stale review was not refused');
+    await fresh(a,needle); await fresh(b,needle+' external edit');
+    await click('.diff-actions button','Discard');
+    await click('[title="Back to files"]');
+  });
   {
     await open('palette-fixture.ts'); await editor();
     await key('P','KeyP',80,10);
@@ -486,6 +538,75 @@ try {
     await delay(600);
     assert.equal(seen.includes('identifier-source-reached-provider'), false);
   });
+  await phase('Source Control stages, unstages and commits only the selected file', async () => {
+    execFileSync('git', ['config', 'user.name', 'Anyway CI'], {cwd:project});
+    execFileSync('git', ['config', 'user.email', 'ci@example.invalid'], {cwd:project});
+    execFileSync('git', ['config', 'commit.gpgSign', 'false'], {cwd:project});
+    writeFileSync(file('only this.txt'), 'staged bytes');
+    writeFileSync(file('leave out.txt'), 'not for commit');
+    await click('.sb-utility', 'Source Control');
+    const stage = 'button[aria-label="Stage only this.txt"]';
+    const unstage = 'button[aria-label="Unstage only this.txt"]';
+    await until(() => has(stage), 'new file did not appear in Source Control');
+    assert.equal(await val('document.querySelector(".commit-button").disabled'), true);
+    await click(stage);
+    await until(() => has(unstage), 'staged file did not appear');
+    await click(unstage);
+    await until(async () => await has(stage) && !(await has(unstage)), 'unstaging did not update both lists');
+    await click(stage);
+    await until(() => has(unstage), 'second staging did not work');
+    writeFileSync(file('only this.txt'), 'unstaged bytes');
+    await until(() => has(stage), 'partially staged file did not appear in both lists');
+    await set('.git-commit-box textarea', 'CI: commit staged bytes only');
+    await until(() => val('!document.querySelector(".commit-button").disabled'), 'commit did not enable for staged content');
+    await click('.commit-button', 'Commit staged');
+    await until(() => execFileSync('git', ['log','-1','--format=%s'], {cwd:project,encoding:'utf8'}).trim() === 'CI: commit staged bytes only', 'commit did not complete');
+    assert.equal(execFileSync('git', ['diff-tree','--no-commit-id','--name-only','-r','HEAD'], {cwd:project,encoding:'utf8'}).trim(), 'only this.txt');
+    assert.equal(execFileSync('git', ['show','HEAD:only this.txt'], {cwd:project,encoding:'utf8'}), 'staged bytes');
+    assert.equal(readFileSync(file('only this.txt'), 'utf8'), 'unstaged bytes');
+    assert.equal(readFileSync(file('leave out.txt'), 'utf8'), 'not for commit');
+    assert(await has('.git-push-button'), 'GitHub push control not present');
+  });
+  if (process.env.ANYWAY_CHECK_WORKSPACE_PRIVACY === '1') {
+    await phase('Privacy settings clear or stop remembering workspace paths without closing the workspace', async () => {
+      const beforePrivacy = readFileSync(file('sample.ts'), 'utf8');
+      await click('button[title="Settings (Ctrl+,)"]');
+      await until(() => has('.settings-nav-item'), 'Settings did not open');
+      await click('.settings-nav-item', 'Privacy');
+      const historyToggle = 'button[aria-label="Remember recent workspaces"]';
+      await until(() => has(historyToggle), 'Privacy controls did not render');
+      await click('.settings-content button', 'Clear history');
+      await until(() => val('window.anyway.settings.get().then(s => s.lastFolder === null)'), 'Clear history did not clear paths');
+      const cleared = await val('window.anyway.settings.get()');
+      assert.equal(cleared.rememberWorkspaceHistory, true);
+      assert.equal(cleared.lastFolder, null);
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'clearing history changed the active project');
+      await click(historyToggle);
+      await until(() => val('window.anyway.settings.get().then(s => !s.rememberWorkspaceHistory)'), 'History toggle did not turn off');
+      await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
+      const disabled = await val('window.anyway.settings.get()');
+      assert.equal(disabled.rememberWorkspaceHistory, false);
+      assert.equal(disabled.autoOpenFolder, false);
+      assert.deepEqual(disabled.recentFolders, []);
+      assert.equal(Object.hasOwn(JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8')), 'workspaceHistoryEnc'), false);
+      assert.equal(readFileSync(file('sample.ts'), 'utf8'), beforePrivacy);
+      await click(historyToggle);
+      await until(() => val('window.anyway.settings.get().then(s => s.rememberWorkspaceHistory)'), 'History toggle did not turn back on');
+      await key('Escape','Escape',27);
+      await until(async () => !(await has('.settings-page')), 'Escape did not close Settings');
+      // The previous regression deliberately left the sidebar on Source Control.
+      // Assert the current project before doing anything that could reopen it.
+      assert((await val('window.anyway.fs.listAll()')).includes('sample.ts'), 'active project was lost');
+      if (await has('button[title="Back to files"]')) await click('button[title="Back to files"]');
+      await until(() => has('.tree-row'), 'workspace files did not return');
+      await open('sample.ts');
+      assert.equal(readFileSync(file('sample.ts'), 'utf8'), beforePrivacy);
+      await val('window.anyway.dialog.openFolderAt('+JSON.stringify(project)+')');
+      const resumed = await val('window.anyway.settings.get()');
+      assert.equal(resumed.lastFolder, project);
+      assert.equal(typeof JSON.parse(readFileSync(join(profile,'settings.json'), 'utf8')).workspaceHistoryEnc, 'string');
+    });
+  }
   console.log(JSON.stringify({checks,mock:seen}));
-  if(checks.length!==16)process.exitCode=1;
+  if(checks.length!==(process.env.ANYWAY_CHECK_WORKSPACE_PRIVACY === "1" ? 20 : 19))process.exitCode=1;
 }finally{socket?.close();child.kill();mock.close();}

@@ -7,10 +7,12 @@ export type GitFile = {
   working: string;
   untracked: boolean;
   staged: boolean;
+  conflicted: boolean;
 };
 
 export type GitStatus = {
   isRepo: boolean;
+  atRoot: boolean;
   branch: string;
   files: GitFile[];
   ahead: number;
@@ -31,7 +33,7 @@ export type Proposal = {
   model: string;
 };
 
-export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
+export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string; replaceToken?: string };
 
 export type OutlineSymbol = { name: string; kind: string; line: number; column: number };
 export type FileOutline = { symbols: OutlineSymbol[]; limited: boolean };
@@ -107,6 +109,7 @@ export type Settings = {
   fontSize: number;
   defaultMode: "Agent" | "Plan";
   autoOpenFolder: boolean;
+  rememberWorkspaceHistory: boolean;
   recentFolders: string[];
   lastFolder: string | null;
   version: string;
@@ -177,6 +180,8 @@ export type AnywayApi = {
     symbols: (request: SymbolRequest) => Promise<SymbolLookup>;
     renamePreview: (request: SymbolPosition & { newName: string; anchor: string; activePath: string }) =>
       Promise<ReviewedProposal>;
+    replacePreview: (request: { query: string; replacement: string; options: SearchOptions }) => Promise<ReviewedProposal>;
+    applyReplace: (token: string) => Promise<{ written: { path: string; after: ReviewSnapshot }[]; failure: string | null }>;
     applyRename: (token: string) => Promise<{
       written: { path: string; after: ReviewSnapshot }[];
       failure: string | null;
@@ -189,7 +194,9 @@ export type AnywayApi = {
     status: () => Promise<GitStatus>;
     diff: (filePath: string, staged?: boolean) => Promise<{ diff: string; error?: string }>;
     stage: (paths?: string[]) => Promise<{ ok: boolean }>;
+    unstage: (file: string) => Promise<{ ok: boolean }>;
     commit: (message: string) => Promise<{ output: string }>;
+    push: () => Promise<{ pushed: boolean; branch?: string }>;
   };
   terminal: {
     run: (command: string) => Promise<{ pid: number }>;
@@ -240,6 +247,8 @@ export type AnywayApi = {
   };
   settings: {
     get: () => Promise<Settings>;
+    setWorkspaceHistory: (enabled: boolean) => Promise<Settings>;
+    clearWorkspaceHistory: () => Promise<Settings>;
     setKey: (provider: AiProvider, key: string) => Promise<Settings>;
     clearKey: (provider: AiProvider) => Promise<Settings>;
     setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder">>) => Promise<Settings>;
