@@ -3,6 +3,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { dialog } from "electron";
 import { createWorkspaceEntry } from "./workspace-entry.mjs";
+import { listWorkspaceEntries, rankWorkspaceFiles } from "./workspace-context.mjs";
 import { literalMatcher, searchLine } from "./search-matches.mjs";
 import { readWorkspaceText } from "./workspace-text-read.mjs";
 import { captureReviewFile, sameReviewFile, applyReviewedChanges, saveEditorFile } from "./reviewed-files.mjs";
@@ -27,7 +28,6 @@ const IGNORED = new Set([
   "__pycache__",
 ]);
 
-const MAX_READ = 2 * 1024 * 1024;
 const MAX_SEARCH_FILE = 300 * 1024;
 
 let activeRoot = null;
@@ -97,7 +97,8 @@ export async function openFolderAt(dir) {
 
 export async function listDir(dir) {
   const target = assertInside(dir);
-  const entries = await fs.readdir(target, { withFileTypes: true });
+  const workspace = navigationWorkspace;
+  const entries = await listWorkspaceEntries(workspace, target, () => workspace === navigationWorkspace);
   return entries
     .filter((entry) => !IGNORED.has(entry.name) && !entry.name.startsWith(".DS_Store"))
     .map((entry) => ({
@@ -109,25 +110,29 @@ export async function listDir(dir) {
 }
 
 export async function listAll() {
+  const workspace = navigationWorkspace;
+  if (!workspace) return [];
   const files = [];
+  let visited = 0;
   async function walk(dir, depth) {
-    if (depth > 10 || files.length >= 4000) return;
+    if (depth > 10 || files.length >= 4000 || visited >= 8000 || workspace !== navigationWorkspace) return;
     let entries;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await listWorkspaceEntries(workspace, dir, () => workspace === navigationWorkspace);
     } catch {
       return;
     }
     for (const entry of entries) {
+      if (++visited > 8000 || workspace !== navigationWorkspace) return;
       if (IGNORED.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) await walk(full, depth + 1);
-      else if (entry.isFile()) files.push(path.relative(activeRoot, full).split(path.sep).join("/"));
+      else if (entry.isFile()) files.push(path.relative(workspace.root, full).split(path.sep).join("/"));
       if (files.length >= 4000) return;
     }
   }
-  await walk(activeRoot, 0);
-  return files;
+  await walk(workspace.root, 0);
+  return workspace === navigationWorkspace ? files : [];
 }
 
 export async function readFile(filePath) {
@@ -218,27 +223,27 @@ export async function readSearchTarget(filePath) {
 }
 
 const AGENT_READ_CAP = 20_000;
-const INDEX_FILE_CAP = 200 * 1024;
-const INDEX_FILE_LIMIT = 2_000;
 
 export async function readForAgent(filePath) {
-  const target = assertInside(path.isAbsolute(filePath) ? filePath : path.join(activeRoot, String(filePath ?? "")));
-  const stat = await fs.stat(target).catch(() => null);
-  if (!stat?.isFile()) throw new Error(`No file at ${filePath}. Try list or search first.`);
-  if (stat.size > MAX_SEARCH_FILE)
-    throw new Error(`${filePath} is ${Math.round(stat.size / 1024)} KB, too large to inspect.`);
-  const snapshot = await reviewSnapshot(target);
+  const workspace = navigationWorkspace;
+  if (!workspace) throw new Error("Open a folder first.");
+  const target = assertInside(path.isAbsolute(filePath) ? filePath : path.join(workspace.root, String(filePath ?? "")));
+  const snapshot = await captureReviewFile(workspace.root, target);
+  if (workspace !== navigationWorkspace) throw new Error("The workspace changed. Try again.");
+  if (Buffer.byteLength(snapshot.content, "utf8") > MAX_SEARCH_FILE) throw new Error("That file is too large to inspect.");
   return {
     name: target,
-    relative: path.relative(activeRoot, target).split(path.sep).join("/"),
+    relative: path.relative(workspace.root, target).split(path.sep).join("/"),
     content: snapshot.content.slice(0, AGENT_READ_CAP),
     snapshot,
   };
 }
 
 export async function listForAgent(dirPath) {
-  const target = assertInside(path.isAbsolute(dirPath) ? dirPath : path.join(activeRoot, String(dirPath ?? "")));
-  const entries = await fs.readdir(target, { withFileTypes: true });
+  const workspace = navigationWorkspace;
+  if (!workspace) throw new Error("Open a folder first.");
+  const target = assertInside(path.isAbsolute(dirPath) ? dirPath : path.join(workspace.root, String(dirPath ?? "")));
+  const entries = await listWorkspaceEntries(workspace, target, () => workspace === navigationWorkspace);
   return entries
     .filter((entry) => !IGNORED.has(entry.name))
     .slice(0, 200)
@@ -246,62 +251,6 @@ export async function listForAgent(dirPath) {
 }
 
 export async function rankFiles(query, limit = 4) {
-  if (!activeRoot) return [];
-  const terms = [...new Set(String(query ?? "").toLowerCase().match(/[a-z_][a-z0-9_-]{2,}/g) ?? [])].slice(0, 6);
-  if (!terms.length) return [];
-  const scored = [];
-  let visited = 0;
-  async function walk(dir, depth) {
-    if (depth > 12 || visited >= INDEX_FILE_LIMIT) return;
-    let entries;
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (IGNORED.has(entry.name) || entry.name.startsWith(".")) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full, depth + 1);
-        continue;
-      }
-      if (!entry.isFile() || visited >= INDEX_FILE_LIMIT) continue;
-      visited++;
-      let stat;
-      try {
-        stat = await fs.stat(full);
-      } catch {
-        continue;
-      }
-      if (stat.size === 0 || stat.size > INDEX_FILE_CAP) continue;
-      let text;
-      try {
-        const buffer = await fs.readFile(full);
-        if (buffer.includes(0)) continue;
-        text = buffer.toString("utf8").toLowerCase();
-      } catch {
-        continue;
-      }
-      const name = entry.name.toLowerCase();
-      let score = 0;
-      for (const term of terms) {
-        if (name.includes(term)) score += 8;
-        let hits = 0;
-        let from = 0;
-        while (hits < 8) {
-          const at = text.indexOf(term, from);
-          if (at < 0) break;
-          hits++;
-          from = at + term.length;
-        }
-        score += hits;
-      }
-      if (score > 0)
-        scored.push({ path: full, relative: path.relative(activeRoot, full).split(path.sep).join("/"), score });
-    }
-  }
-  await walk(activeRoot, 0);
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit);
+  const workspace = navigationWorkspace;
+  return rankWorkspaceFiles(workspace, query, limit, IGNORED, () => workspace === navigationWorkspace);
 }
