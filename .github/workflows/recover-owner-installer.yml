@@ -1,0 +1,54 @@
+name: Recover tested Anyway 0.1.15 owner draft
+on:
+  push:
+    branches: [release/recover-0.1.15-owner-draft]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: '50245748049'
+      SOURCE_SHA: 'c4c84e23352bae2e527f3ba2cf381a30493182ca'
+      SOURCE_ARTIFACT_ID: '17203523051'
+      SOURCE_ARTIFACT: 'anyway-0.1.15-embedded-model-test-only'
+      INSTALLER_SHA: '2c113cd6dc111dd5d8da925bfbc9350efc5c6082e5b6755c971a834d72aecbec'
+      INSTALLER_SIZE: '127523983'
+    steps:
+      - name: Verify original successful installed-inference provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > run.json
+          jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID" > artifact.json
+          jq -e --arg name "$SOURCE_ARTIFACT" --argjson run "$SOURCE_RUN" '.name == $name and .expired == false and .workflow_run.id == $run and .digest == "sha256:3577cb76676e1d6840e180d746dc947d23b6b551bb15764f0efca502c0e78fa3"' artifact.json
+      - name: Recover exact existing Windows installer from repository Actions artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$SOURCE_ARTIFACT" --dir recovered
+          test "$(stat -c '%s' recovered/Anyway-Setup-0.1.15-x64.exe)" = "$INSTALLER_SIZE"
+          printf '%s  %s\n' "$INSTALLER_SHA" 'recovered/Anyway-Setup-0.1.15-x64.exe' | sha256sum --check
+          jq -e --arg sha "$SOURCE_SHA" --arg hash "$INSTALLER_SHA" '.source_commit == $sha and .version == "0.1.15" and .sha256 == $hash and .signature == "NotSigned" and .publication == "test-only"' recovered/BUILD-PROVENANCE.json
+      - name: Stage direct owner-review EXE and provenance (draft only, never overwrite)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=windows-preview-0.1.15
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --draft --prerelease --title "Anyway 0.1.15 Local — unsigned owner test preview" \
+            --notes "Recovered the exact EXE from successful installed branch creation and real local inference run 50245748049 (original source c4c84e23352bae2e527f3ba2cf381a30493182ca). SHA-256 and byte count matched the original verified handover. Test-only unsigned Windows x64 preview; SmartScreen may warn. No public stable release or update promotion." \
+            recovered/Anyway-Setup-0.1.15-x64.exe recovered/BUILD-PROVENANCE.json recovered/SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases" > releases.json
+          jq -e --arg tag "$tag" --arg digest "sha256:$INSTALLER_SHA" --argjson size "$INSTALLER_SIZE" --arg sha "$SOURCE_SHA" '
+            any(.[]; .tag_name == $tag and .draft == true and .prerelease == true and .target_commitish == $sha and
+            any(.assets[]; .name == "Anyway-Setup-0.1.15-x64.exe" and .state == "uploaded" and .digest == $digest and .size == $size))
+          ' releases.json
