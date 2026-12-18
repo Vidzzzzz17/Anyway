@@ -13,6 +13,8 @@ import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
+import { createAccountService, verificationUrl } from "./services/account.mjs";
+const account = createAccountService({clientId:process.env.ANYWAY_DESKTOP_GITHUB_CLIENT_ID??"Ov23lidDNqRiAgsqfzgz"});
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -265,6 +267,11 @@ function registerIpc(win) {
   handle("ai:stopEmbedded", () => ai.stopEmbedded());
   handle("ai:removeEmbedded", () => ai.removeEmbedded());
 
+  handle("account:start", () => account.start());
+  handle("account:status", () => account.status());
+  handle("account:cancel", () => account.cancel());
+  handle("account:logout", () => account.logout());
+  handle("account:open", () => { if(account.snapshot().code)return shell.openExternal(verificationUrl); });
   handle("settings:get", () => settings.publicSettings());
   handle("settings:setWorkspaceHistory", (enabled) => settings.setWorkspaceHistory(enabled));
   handle("settings:clearWorkspaceHistory", () => settings.clearWorkspaceHistory());
@@ -327,6 +334,19 @@ app.whenReady().then(async () => {
         fs.mkdirSync(outDir, { recursive: true });
         fs.writeFileSync(path.join(outDir, "smoke.png"), image.toPNG());
 
+        if (process.env.ANYWAY_SMOKE_ACCOUNT === "1") {
+          const accountState = await mainWindow.webContents.executeJavaScript("window.anyway.account.status()");
+          if (!accountState.configured || accountState.user || accountState.code) throw Error("Expected configured guest");
+          await mainWindow.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))");
+          await new Promise(resolve=>setTimeout(resolve,1100));
+          const body = await mainWindow.webContents.executeJavaScript("document.body.innerText");
+          if (!body.includes("Local guest") || !body.includes("Sign in with GitHub")) throw Error("Guest account settings missing");
+          await mainWindow.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+          await new Promise(resolve=>setTimeout(resolve,200));
+          const result=await mainWindow.webContents.executeJavaScript("(async()=>{const started=await window.anyway.account.start();if(!started.code||started.user)throw Error('Real device authorization did not start');const cancelled=await window.anyway.account.cancel();if(cancelled.code||cancelled.user)throw Error('Cancel failed');return true;})()");
+          if(!result)throw Error("Device code failed");
+          console.log("SMOKE ACCOUNT guest verified; real GitHub device start and cancel passed");
+        }
         if (process.env.ANYWAY_SMOKE_EMBEDDED === "1") {
           const result = await mainWindow.webContents.executeJavaScript(`(async () => {
             const downloaded = await window.anyway.ai.installEmbedded();

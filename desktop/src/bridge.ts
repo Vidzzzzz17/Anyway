@@ -151,6 +151,7 @@ export type DebugState = {
 
 type Unsubscribe = () => void;
 
+export type AccountState = {configured:boolean;user:{id:number;login:string}|null;code:string|null;message:string};
 export type AnywayApi = {
   platform: string;
   window: {
@@ -252,6 +253,7 @@ export type AnywayApi = {
     removeEmbedded: () => Promise<EmbeddedStatus>;
     stopEmbedded: () => Promise<void>;
   };
+  account: {start:()=>Promise<AccountState>;status:()=>Promise<AccountState>;cancel:()=>Promise<AccountState>;logout:()=>Promise<AccountState>;open:()=>Promise<void>};
   settings: {
     get: () => Promise<Settings>;
     setWorkspaceHistory: (enabled: boolean) => Promise<Settings>;

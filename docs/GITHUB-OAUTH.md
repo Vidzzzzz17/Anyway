@@ -29,3 +29,7 @@ Rotating the Anyway session key clears existing sessions. GitHub tokens are
 not stored: their only use is a server-side call to obtain the public handle.
 Sign-out removes the Anyway session; GitHub account authorization can be
 removed separately in GitHub **Settings → Applications**.
+
+## Desktop preview
+
+Desktop Settings → General → Account uses the official GitHub OAuth device flow, with the existing verified Anyway OAuth app public client ID. Device flow is enabled for that registration. Operators can override the public client ID in PowerShell: `$env:ANYWAY_DESKTOP_GITHUB_CLIENT_ID = 'your_public_client_id'`; launch Anyway.exe from that shell. Never provide a secret. Click Sign in with GitHub, explicitly open the verification page, and enter the displayed code. The profile lasts until logout or process exit; the provider token is discarded after reading the public profile. No repositories, Git credentials, cloud sync, or local-file access are granted through this flow. Guest access is unchanged. Google remains available via separately configured browser OAuth. No real provider account sign-in was demonstrated by fixture tests.

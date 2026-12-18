@@ -83,6 +83,9 @@ contextBridge.exposeInMainWorld("anyway", {
     removeEmbedded: () => invoke("ai:removeEmbedded"),
     onProgress: (callback) => listen("ai:progress", callback),
   },
+  account: {
+    start: () => invoke('account:start'), status: () => invoke('account:status'), cancel: () => invoke('account:cancel'), logout: () => invoke('account:logout'), open: () => invoke('account:open'),
+  },
   settings: {
     get: () => invoke("settings:get"),
     setWorkspaceHistory: (enabled) => invoke("settings:setWorkspaceHistory", enabled),
