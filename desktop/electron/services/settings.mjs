@@ -1,6 +1,7 @@
 import { app, safeStorage } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { EMBEDDED_MODEL } from "./embedded-engine.mjs";
 import { CredentialStorageUnavailable, decryptSetting, encryptSetting, packSettings, unpackHistory,
   writeSettingsAtomically } from "./settings-disk.mjs";
 
@@ -9,7 +10,7 @@ let cache = null;
 let lockedHistory = false;
 
 const KEY_FIELDS = new Map([["gateway", "apiKeyEnc"], ["openrouter", "openrouterKeyEnc"]]);
-const PROVIDERS = new Set(["gateway", "openrouter", "ollama"]);
+const PROVIDERS = new Set(["gateway", "openrouter", "ollama", "embedded"]);
 const THEMES = new Set(["light", "dark", "system"]);
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
@@ -95,6 +96,7 @@ export function setPreference(patch) {
   const s = readSettings();
   if (typeof patch?.provider === "string" && PROVIDERS.has(patch.provider)) s.provider = patch.provider;
   if (typeof patch?.model === "string" && patch.model.trim()) s.model = patch.model.trim();
+  if (s.provider === "embedded") s.model = EMBEDDED_MODEL;
   if (THEMES.has(patch?.theme)) s.theme = patch.theme;
   if (typeof patch?.ollamaUrl === "string" && patch.ollamaUrl.trim())
     s.ollamaUrl = patch.ollamaUrl.trim().replace(/\/+$/, "");
@@ -157,7 +159,7 @@ export function publicSettings() {
   const s = readSettings();
   const provider = PROVIDERS.has(s.provider) ? s.provider : s.apiKeyEnc ? "gateway" : "ollama";
   const model =
-    typeof s.model === "string" && s.model
+    provider === "embedded" ? EMBEDDED_MODEL : typeof s.model === "string" && s.model
       ? s.model
       : provider === "gateway"
         ? "openai/gpt-5.3-codex"

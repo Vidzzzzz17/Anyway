@@ -74,7 +74,8 @@ export type FocusedEdit = { filePath: string; from: number; to: number; document
 export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
-export type AiProvider = "ollama" | "openrouter" | "gateway";
+export type AiProvider = "embedded" | "ollama" | "openrouter" | "gateway";
+export type EmbeddedStatus = { supported: boolean; downloaded: boolean; running: boolean; installing: boolean };
 
 export type ModelInfo = {
   id: string;
@@ -97,6 +98,7 @@ export type ModelCatalog = {
   providers: ProviderInfo[];
   models: ModelInfo[];
   ollama: { available: boolean; models: string[] };
+  embedded: EmbeddedStatus;
 };
 
 export type Settings = {
@@ -244,6 +246,9 @@ export type AnywayApi = {
       url?: string;
     }) => Promise<{ ok: boolean; model: string; models?: string[] }>;
     models: () => Promise<ModelCatalog>;
+    installEmbedded: () => Promise<EmbeddedStatus>;
+    removeEmbedded: () => Promise<EmbeddedStatus>;
+    stopEmbedded: () => Promise<void>;
   };
   settings: {
     get: () => Promise<Settings>;

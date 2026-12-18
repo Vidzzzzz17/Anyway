@@ -260,13 +260,21 @@ function registerIpc(win) {
     if (completion?.id === id && completion.sender === event.sender) completion.controller.abort();
   });
   handle("ai:models", () => ai.models());
+  handle("ai:installEmbedded", () => ai.installEmbedded());
+  handle("ai:stopEmbedded", () => ai.stopEmbedded());
+  handle("ai:removeEmbedded", () => ai.removeEmbedded());
 
   handle("settings:get", () => settings.publicSettings());
   handle("settings:setWorkspaceHistory", (enabled) => settings.setWorkspaceHistory(enabled));
   handle("settings:clearWorkspaceHistory", () => settings.clearWorkspaceHistory());
   handle("settings:setKey", (provider, key) => settings.setKey(provider, key));
   handle("settings:clearKey", (provider) => settings.clearKey(provider));
-  handle("settings:setPreference", (patch) => settings.setPreference(patch));
+  handle("settings:setPreference", (patch) => {
+    const previous = settings.publicSettings().provider;
+    const next = settings.setPreference(patch);
+    if (previous === "embedded" && next.provider !== "embedded") ai.stopEmbedded();
+    return next;
+  });
 
   handle("shell:openExternal", (url) => {
     if (!/^https?:\/\//.test(String(url))) throw new Error("Only http(s) links can be opened.");
@@ -299,11 +307,12 @@ app.whenReady().then(async () => {
   if (isSmoke) {
     const fail = (message) => {
       console.error("SMOKE FAIL: " + message);
+      ai.stopEmbedded();
       app.exit(1);
     };
     const timeout = setTimeout(
       () => fail("did not finish loading in time"),
-      process.env.ANYWAY_SMOKE_AGENT === "1" ? 300_000 : 30_000,
+      process.env.ANYWAY_SMOKE_EMBEDDED === "1" ? 1_200_000 : process.env.ANYWAY_SMOKE_AGENT === "1" ? 300_000 : 30_000,
     );
     mainWindow.webContents.on("did-finish-load", async () => {
       try {
@@ -316,6 +325,21 @@ app.whenReady().then(async () => {
         const outDir = path.join(process.cwd(), "artifacts");
         fs.mkdirSync(outDir, { recursive: true });
         fs.writeFileSync(path.join(outDir, "smoke.png"), image.toPNG());
+
+        if (process.env.ANYWAY_SMOKE_EMBEDDED === "1") {
+          const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+            const downloaded = await window.anyway.ai.installEmbedded();
+            if (!downloaded.downloaded || !downloaded.supported) throw new Error("Local download failed");
+            await window.anyway.settings.setPreference({provider:"embedded", model:"qwen2.5-coder-1.5b-instruct-q4_k_m"});
+            const tested = await window.anyway.ai.test({provider:"embedded"});
+            if (!tested.ok) throw new Error("Local test failed");
+            const response = await window.anyway.ai.propose({provider:"embedded", model:tested.model, mode:"Plan", request:"Explain how to add two numbers in JavaScript.", activeFile:"", files:[]});
+            if (!response.summary || !response.plan.length || response.files.length) throw new Error("Local proposal invalid");
+            await window.anyway.ai.stopEmbedded();
+            return {ok:tested.ok, model:tested.model, summary:response.summary, plan:response.plan, fileWrites:response.files.length};
+          })()`);
+          console.log("SMOKE EMBEDDED " + JSON.stringify(result));
+        }
 
         if (process.env.ANYWAY_SMOKE_NAVIGATION === "1") {
           const { smokeSymbols } = await import("./services/symbol-navigation-smoke.mjs");
@@ -499,6 +523,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  ai.stopEmbedded();
   debuggerSession.dispose();
   projectTests.dispose();
   terminal.dispose();

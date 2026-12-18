@@ -1,4 +1,11 @@
 import path from "node:path";
+import { app } from "electron";
+import { EmbeddedEngine, EMBEDDED_MODEL } from "./embedded-engine.mjs";
+let embedded;
+const localEngine = () => embedded ??= new EmbeddedEngine(app.getPath("userData"));
+export const installEmbedded = () => localEngine().install();
+export const removeEmbedded = () => localEngine().remove();
+export const stopEmbedded = () => embedded?.stop();
 import { createGateway } from "@ai-sdk/gateway";
 import { generateText, Output } from "ai";
 import { z } from "zod";
@@ -13,6 +20,9 @@ const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
 export const PROVIDERS = [
+  { id: "embedded", name: "Anyway Local", subtitle: "Free · no Ollama · Windows x64",
+    requiresKey: false, docsUrl: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+    hint: "Download Qwen once, then run locally on your CPU. No API key or Ollama required." },
   {
     id: "ollama",
     name: "Ollama",
@@ -40,6 +50,8 @@ export const PROVIDERS = [
 ];
 
 export const MODEL_CATALOG = [
+  { id: EMBEDDED_MODEL, name: "Qwen2.5 Coder 1.5B", provider: "embedded", free: true,
+    note: "Built-in CPU inference · Q4_K_M · opt-in download" },
   {
     id: "qwen2.5-coder:7b",
     name: "Qwen2.5 Coder 7B",
@@ -249,6 +261,7 @@ function parseProposal(text, input) {
 }
 
 function describeError(error, provider) {
+  if (provider === "embedded") return String(error?.message ?? error ?? "Local model failed.").slice(0, 500);
   const message = String(error?.message ?? error ?? "");
   if (/401|403|unauthorized|invalid api key|authentication|user not found/i.test(message)) {
     if (provider === "openrouter") return "Your OpenRouter key was rejected. Update it in Settings.";
@@ -396,7 +409,7 @@ export async function models() {
       catalog.push({ id: name, name, provider: "ollama", free: true, note: "Installed locally" });
     }
   }
-  return { providers: PROVIDERS, models: catalog, ollama: { available, models: installed } };
+  return { providers: PROVIDERS, models: catalog, embedded: await localEngine().status(), ollama: { available, models: installed } };
 }
 
 export async function propose(payload) {
@@ -406,7 +419,8 @@ export async function propose(payload) {
 
   try {
     let output;
-    if (provider === "openrouter") output = await viaOpenRouter(input, model);
+    if (provider === "embedded") output = parseProposal(await localEngine().chat(systemPrompt(input.mode, input.files.length > 0), userPrompt(input), { maxTokens: 2048 }), input);
+    else if (provider === "openrouter") output = await viaOpenRouter(input, model);
     else if (provider === "ollama") {
       try {
         output = await viaOllama(input, model);
@@ -469,6 +483,7 @@ function addObservation(list, text) {
 }
 
 async function chatStep(provider, model, system, prompt, singleCall = false, signal) {
+  if (provider === "embedded") return localEngine().chat(system, prompt, { signal, maxTokens: singleCall ? 2048 : 1536 });
   if (provider === "gateway") {
     const apiKey = getApiKey();
     if (!apiKey) throw new Error("Add your Vercel AI Gateway key in Settings to use this model.");
@@ -545,7 +560,7 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
 
 export async function agentPropose(payload, onStep = () => {}) {
   if (payload?.focused !== undefined) {
-    const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
+    const provider = z.enum(["embedded", "ollama", "openrouter", "gateway"]).parse(payload.provider);
     const model = z.string().min(1).max(256).parse(payload.model);
     onStep({ kind: "note", label: "Focused edit · one model request" });
     return focusedEdit({ ...payload, model }, {
@@ -701,7 +716,7 @@ export async function complete(payload, cancelled) {
   const input = completeSchema.parse(payload ?? {});
   const provider = payload?.provider ?? "gateway";
   const model = String(payload?.model ?? "");
-  const timeoutMs = provider === "ollama" ? 8_000 : 5_000;
+  const timeoutMs = provider === "ollama" || provider === "embedded" ? 8_000 : 5_000;
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = cancelled ? AbortSignal.any([timeout, cancelled]) : timeout;
   const system =
@@ -709,7 +724,9 @@ export async function complete(payload, cancelled) {
   const user = JSON.stringify({ file: input.filePath, before: input.prefix, after: input.suffix });
   try {
     let text = "";
-    if (provider === "gateway") {
+    if (provider === "embedded") {
+      text = await localEngine().chat(system, user, { signal, json: false, maxTokens: 80, warmOnly: true });
+    } else if (provider === "gateway") {
       const apiKey = getApiKey();
       if (!apiKey) return { completion: "" };
       const gateway = createGateway({ apiKey });
@@ -771,6 +788,11 @@ export async function test(payload) {
   const url = String(payload?.url ?? "").trim().replace(/\/+$/, "") || publicSettings().ollamaUrl;
 
   try {
+    if (provider === "embedded") {
+      const result = await localEngine().chat("Answer with OK.", "Reply with the single word OK.", { json: false, maxTokens: 8 });
+      if (!/\bOK\b/i.test(result)) throw new Error("The local model replied but did not pass the connection test.");
+      return { ok: true, model: EMBEDDED_MODEL };
+    }
     if (provider === "gateway") {
       const apiKey = key || getApiKey();
       if (!apiKey) throw new Error("Enter an AI Gateway key first.");

@@ -62,6 +62,7 @@ type Props = {
 };
 
 function providerLabel(provider: string) {
+  if (provider === "embedded") return "Anyway Local";
   if (provider === "openrouter") return "OpenRouter";
   if (provider === "gateway") return "Vercel AI Gateway";
   return "Ollama · local";
