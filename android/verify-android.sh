@@ -31,13 +31,32 @@ done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put global show_first_crash_dialog 0
 adb shell wm size 1080x1920
 adb shell wm density 320
 adb install "$apk"
 adb shell am start -W -n "$package/.MainActivity" | grep -F 'Status: ok'
 sleep 8
 adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
-ui() { adb shell uiautomator dump /sdcard/window.xml >/dev/null; adb pull /sdcard/window.xml "$RUNNER_TEMP/anyway-ui.xml" >/dev/null; }
+ui() {
+  for attempt in 1 2 3; do
+    adb shell uiautomator dump /sdcard/window.xml >/dev/null
+    adb pull /sdcard/window.xml "$RUNNER_TEMP/anyway-ui.xml" >/dev/null
+    if ! grep -q "Pixel Launcher isn't responding" "$RUNNER_TEMP/anyway-ui.xml"; then return; fi
+    # Disposable emulator launcher ANR, unrelated to the tested app. Resume foreground safely.
+    coords="$(python3 - "$RUNNER_TEMP/anyway-ui.xml" <<'PY'
+import sys,xml.etree.ElementTree as E,re
+for n in E.parse(sys.argv[1]).iter("node"):
+    if n.get("resource-id")=="android:id/aerr_close":
+        x,y,a,b=map(int,re.findall(r"\d+",n.get("bounds")));print((x+a)//2,(y+b)//2);break
+PY
+)"
+    test -n "$coords"; adb shell input tap $coords
+    adb shell am start -W -n "$package/.MainActivity"
+    sleep 3
+  done
+}
 click() {
   ui
   coords="$(python3 - "$RUNNER_TEMP/anyway-ui.xml" "$1" <<'PY'

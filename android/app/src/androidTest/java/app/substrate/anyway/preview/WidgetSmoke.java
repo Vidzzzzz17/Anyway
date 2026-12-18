@@ -58,8 +58,10 @@ public class WidgetSmoke extends Instrumentation {
                 finalHost.startListening(); AppWidgetHostView attached=finalHost.createView(activity,widgetId,info);
                 activity.addContentView(attached,new ViewGroup.LayoutParams(480,200));view.set(attached);
             });
+            new ScratchWidget().onUpdate(ctx,manager,new int[]{id});
             Button button=null;
             for(int attempt=0;attempt<30;attempt++){
+                waitForIdleSync();
                 AtomicReference<Button> candidate=new AtomicReference<>();
                 runOnMainSync(()->{
                     int resource=ctx.getResources().getIdentifier("new_scratch","id",ctx.getPackageName());
