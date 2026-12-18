@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AccountSettings } from "./AccountSettings";
 import {
   ArrowLeft,
   Check,
@@ -406,6 +407,7 @@ export function SettingsPage(props: Props) {
               ) : null}
 
               <h1>General</h1>
+              <AccountSettings />
 
               <div className="settings-group">
                 <div className="settings-group-title">Startup</div>
