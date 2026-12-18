@@ -13,6 +13,8 @@ import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
+import { createAccountService, verificationUrl } from "./services/account.mjs";
+const account = createAccountService({clientId:process.env.ANYWAY_DESKTOP_GITHUB_CLIENT_ID??""});
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -265,6 +267,11 @@ function registerIpc(win) {
   handle("ai:stopEmbedded", () => ai.stopEmbedded());
   handle("ai:removeEmbedded", () => ai.removeEmbedded());
 
+  handle("account:start", () => account.start());
+  handle("account:status", () => account.status());
+  handle("account:cancel", () => account.cancel());
+  handle("account:logout", () => account.logout());
+  handle("account:open", () => { if(account.snapshot().code)return shell.openExternal(verificationUrl); });
   handle("settings:get", () => settings.publicSettings());
   handle("settings:setWorkspaceHistory", (enabled) => settings.setWorkspaceHistory(enabled));
   handle("settings:clearWorkspaceHistory", () => settings.clearWorkspaceHistory());
