@@ -64,13 +64,15 @@ public class WidgetSmoke extends Instrumentation {
                 runOnMainSync(()->{
                     int resource=ctx.getResources().getIdentifier("new_scratch","id",ctx.getPackageName());
                     View child=view.get().findViewById(resource);
-                    if(child instanceof Button)candidate.set((Button)child);
+                    if(child instanceof Button && child.hasOnClickListeners())candidate.set((Button)child);
                 });
                 button=candidate.get(); if(button!=null)break; SystemClock.sleep(200);
             }
-            if(button==null)throw new AssertionError("RemoteViews button not inflated");
+            if(button==null)throw new AssertionError("Bound RemoteViews update did not install click handler");
             Button target=button;
-            runOnMainSync(()->{if(!target.performClick())throw new AssertionError("Widget has no click handler");});
+            AtomicReference<Boolean> clicked=new AtomicReference<>(false);
+            runOnMainSync(()->clicked.set(target.performClick()));
+            if(!clicked.get())throw new AssertionError("Widget has no click handler");
             boolean discarded=false;
             for(int attempt=0;attempt<30;attempt++){
                 android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
