@@ -34,6 +34,7 @@ import { QuickOpen } from "./components/QuickOpen";
 import { WorkspacePalette, type PaletteMode } from "./components/WorkspacePalette";
 import { hasSearchAnchor } from "./workspace-search";
 import { outlineExtension, type WorkspaceCommand } from "./workspace-commands";
+import { reviewUnsaved } from "./unsaved-review";
 import { emptyHistory, moveInHistory, recordJump, type EditorLocation, type JumpHistory, type MoveDirection } from "./navigation-history";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar, type SidebarView } from "./components/Sidebar";
@@ -46,7 +47,7 @@ import { ChevronRight, FileText, FolderOpen, Undo2 } from "lucide-react";
 
 type Folder = { root: string; name: string };
 type AgentPhase = "idle" | "thinking" | "review" | "done";
-type DiffState = { kind: "proposal" | "git"; title: string; patch: string; filePath: string };
+type DiffState = { kind: "proposal" | "git" | "unsaved"; title: string; patch: string; filePath: string };
 type Surface = "chat" | "editor";
 type AppliedChange = { path: string; before: string; after: ReviewSnapshot };
 
@@ -696,6 +697,18 @@ export default function App() {
     }
   }, []);
 
+  const reviewUnsavedActive = useCallback(() => {
+    const tab = tabsRef.current.find(item => item.path === activeRef.current);
+    if (!tab) return;
+    const result = reviewUnsaved(tab.saved, tab.content);
+    if (result.status !== "ready") {
+      setNotice(result.status === "unchanged" ? "No unsaved changes." : "This diff is too large to review safely. Your editor remains unchanged.");
+      return;
+    }
+    setSurface("editor");
+    setDiffState({ kind: "unsaved", title: `${baseName(tab.path)} (Unsaved snapshot vs last saved buffer)`, patch: result.patch, filePath: tab.path });
+  }, []);
+
   const saveActive = useCallback(async () => {
     const tab = tabsRef.current.find((item) => item.path === activeRef.current);
     if (!tab) return;
@@ -1195,6 +1208,7 @@ export default function App() {
         { label: "", separator: true },
         { label: "Save", shortcut: "Ctrl+S", disabled: !active, onSelect: () => void saveActive() },
         { label: "Save As…", disabled: !active, onSelect: () => void saveAsActive() },
+        { label: "Review Unsaved Changes", disabled: !active || active.content === active.saved, onSelect: reviewUnsavedActive },
         { label: "Close Editor", shortcut: "Ctrl+W", disabled: !active, onSelect: () => active && closeTab(active.path) },
         { label: "", separator: true },
         { label: "Settings…", shortcut: "Ctrl+,", onSelect: () => setSettingsOpen(true) },
@@ -1309,7 +1323,7 @@ export default function App() {
   ];
 
   const paletteLabels: Record<string, Record<string, string>> = {
-    File: { "Open Folder…": "workspace project", "Save": "write file", "Settings…": "preferences" },
+    File: { "Open Folder…": "workspace project", "Save": "write file", "Review Unsaved Changes": "compare buffer last saved diff", "Settings…": "preferences" },
     View: { "Toggle Word Wrap": "wrap lines", "Toggle Sidebar": "panel", "Toggle Terminal": "console" },
     Go: { "Go to File…": "quick open", "Go to Symbol in File…": "outline functions classes headings", "Go Back": "jump history", "Go Forward": "jump history", "Go to Line/Column…": "jump line column", "Agent Chat": "assistant", "Explorer": "files", "Search": "find in files", "Source Control": "git changes" },
     Run: { "Review project test…": "npm test", "Review project typecheck…": "tsc compiler errors", "Debug saved JavaScript file…": "node breakpoint" },
@@ -1467,7 +1481,9 @@ export default function App() {
           Close
         </button>
       </>
-    ) : diffState ? (
+    ) : diffState?.kind === "unsaved" ? (
+      <button type="button" className="ghost-button" onClick={() => setDiffState(null)}>Back to editor</button>
+    ) : diffState?.kind === "git" ? (
       <>
         <button
           type="button"
