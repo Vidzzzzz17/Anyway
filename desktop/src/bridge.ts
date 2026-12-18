@@ -11,6 +11,7 @@ export type GitFile = {
 };
 
 export type GitStatus = {
+  branches: string[];
   isRepo: boolean;
   atRoot: boolean;
   branch: string;
@@ -198,6 +199,7 @@ export type AnywayApi = {
     stage: (paths?: string[]) => Promise<{ ok: boolean }>;
     unstage: (file: string) => Promise<{ ok: boolean }>;
     commit: (message: string) => Promise<{ output: string }>;
+    createBranch: (name: string) => Promise<{ name: string; sha: string }>;
     push: () => Promise<{ pushed: boolean; branch?: string }>;
   };
   terminal: {

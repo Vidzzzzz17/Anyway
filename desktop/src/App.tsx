@@ -783,6 +783,21 @@ export default function App() {
     }
   }, [refreshGit]);
 
+  const createBranch = useCallback(async (name: string) => {
+    setGitBusy(true);
+    try {
+      const result = await api.git.createBranch(name);
+      await refreshGit();
+      setNotice("Created local branch " + result.name + " at " + result.sha.slice(0, 7) + ". Working files unchanged.");
+      return true;
+    } catch (error) {
+      setNotice(errorMessage(error));
+      return false;
+    } finally {
+      setGitBusy(false);
+    }
+  }, [refreshGit]);
+
   const commit = useCallback(async () => {
     const message = commitMessage.trim();
     if (!message || gitBusy || committing || !git?.atRoot || !git.files.some((file) => file.staged)) return;
@@ -1596,6 +1611,7 @@ export default function App() {
             onOpenGitDiff={(path, staged) => void openGitDiff(path, staged)}
             gitBusy={gitBusy || committing}
             onPush={() => void push()}
+            onCreateBranch={createBranch}
             onChangeStage={(path, unstage) => void updateStage(path, unstage)}
             onStageAll={() => void updateStage()}
             onRefreshGit={() => void refreshGit()}

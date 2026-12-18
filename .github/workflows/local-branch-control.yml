@@ -1,0 +1,75 @@
+name: Anyway local branch control
+on:
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/local-branch-control.yml']
+  push:
+    branches: [feature/local-branch-control]
+permissions:
+  contents: read
+jobs:
+  real-windows-inference:
+    if: github.head_ref == 'feature/local-branch-control' || github.ref_name == 'feature/local-branch-control'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: node --test tests/embedded-engine.test.mjs tests/git-service.test.mjs
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx --no-install electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify real local inference through installed Anyways renderer bridge
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'release/Anyway-Setup-0.1.15-x64.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'AnywayEmbeddedInstall'
+          $profile = Join-Path $env:RUNNER_TEMP 'AnywayEmbeddedProfile'
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'AnywayBranchFixture'
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          git -C $fixture init -b work
+          git -C $fixture config user.name 'Anyway Fixture'
+          git -C $fixture config user.email fixture@example.invalid
+          Set-Content -LiteralPath (Join-Path $fixture 'sample.txt') -Value 'original'
+          git -C $fixture add sample.txt
+          git -C $fixture commit -m 'Initial fixture'
+          Set-Content -LiteralPath (Join-Path $fixture 'sample.txt') -Value 'keep staged'
+          git -C $fixture add sample.txt
+          Set-Content -LiteralPath (Join-Path $fixture 'sample.txt') -Value 'keep working'
+          $env:ANYWAY_SMOKE_FOLDER = $fixture
+          $env:ANYWAY_SMOKE_BRANCH = '1'
+          $env:ANYWAY_SMOKE = '1'
+          $env:ANYWAY_SMOKE_EMBEDDED = '1'
+          $env:ANYWAY_USER_DATA = $profile
+          $app = Start-Process -FilePath (Join-Path $dest 'Anyway.exe') -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $profile 'stdout.log') -RedirectStandardError (Join-Path $profile 'stderr.log')
+          Get-Content -LiteralPath (Join-Path $profile 'stdout.log')
+          Get-Content -LiteralPath (Join-Path $profile 'stderr.log')
+          if ($app.ExitCode -ne 0) { exit $app.ExitCode }
+          if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE EMBEDDED .*"ok":true')) { throw 'Real local inference result missing' }
+          if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE BRANCH .*"unchanged":true')) { throw 'Installed branch test missing' }
+          if ((git -C $fixture branch --show-current) -ne 'work' -or (git -C $fixture rev-parse feature/installed-editor) -ne (git -C $fixture rev-parse HEAD)) { throw 'Incorrect branch' }
+          if ((Get-Content (Join-Path $fixture 'sample.txt')) -ne 'keep working' -or (git -C $fixture show :sample.txt) -ne 'keep staged') { throw 'Fixture bytes changed' }
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($installer.Name)" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.15'; sha256 = $digest; signature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status.ToString(); publication = 'test-only' } | ConvertTo-Json | Set-Content release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anyway-0.1.15-embedded-model-test-only
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.15-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json

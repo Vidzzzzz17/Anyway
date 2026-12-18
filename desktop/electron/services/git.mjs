@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const exec = promisify(execFile);
-const empty = { isRepo: false, atRoot: false, branch: "", files: [], ahead: 0, behind: 0 };
+const empty = { isRepo: false, atRoot: false, branch: "", files: [], ahead: 0, behind: 0, branches: [] };
 const conflicts = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 const outside = (relative) => relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
 const samePath = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -68,7 +68,9 @@ export function createGitService(getWorkspace, run = runGit) {
       files.push({ path: path.resolve(ws.root, relative), relative: relative.split(path.sep).join("/"),
         index, working, untracked, conflicted, staged: !untracked && !conflicted && index !== " " });
     }
-    return { isRepo: true, atRoot, branch, files, ahead, behind };
+    const branchList = atRoot ? await git(["for-each-ref", "--format=%(refname)", "--count=200", "refs/heads/"], root) : "";
+    if (ws !== getWorkspace()) return empty;
+    return { isRepo: true, atRoot, branch, files, ahead, behind, branches: branchList.trim().split(/\r?\n/).filter(ref => ref.startsWith("refs/heads/")).map(ref => ref.slice("refs/heads/".length)) };
   }
 
   async function diff(file, staged = false) {
@@ -123,6 +125,20 @@ export function createGitService(getWorkspace, run = runGit) {
     return { output: (await git(["commit", "-m", text], context.root)).trim() };
   }
 
+  async function createBranch(name) {
+    if (typeof name !== "string" || name.length > 100 || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name))
+      throw new Error("Enter a branch name using letters, numbers, dots, underscores, hyphens or slashes.");
+    const context = await scope();
+    assertRepoRoot(context);
+    await git(["check-ref-format", "--branch", name], context.root);
+    const sha = (await git(["rev-parse", "--verify", "HEAD^{commit}"], context.root).catch(() => "")).trim();
+    if (!/^[a-f0-9]{40,64}$/.test(sha)) throw new Error("Commit at least one change before creating a branch.");
+    assertRepoRoot(context);
+    // Explicit immutable start point. Never switch, overwrite a branch, or modify the index/worktree.
+    await git(["branch", "--no-track", "--", name, sha], context.root);
+    return { name, sha };
+  }
+
   async function snapshot(context) {
     assertRepoRoot(context);
     const branch = (await git(["symbolic-ref", "--quiet", "HEAD"], context.root).catch(() => "")).trim();
@@ -164,5 +180,5 @@ export function createGitService(getWorkspace, run = runGit) {
     } finally { pushing = false; }
   }
 
-  return { status, diff, stage, unstage, commit, push };
+  return { status, diff, stage, unstage, commit, push, createBranch };
 }

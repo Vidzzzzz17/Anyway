@@ -153,3 +153,23 @@ test("actual Git accepts the pinned push refspec; a matching URL rewrite blocks 
   cli(root, "config", "url.file:///wrong/.pushInsteadOf", "https://github.com/");
   await assert.rejects(service.push(() => assert.fail("A rewrite must not ask for approval.")), /rewriting/);
 });
+
+test("create local branch from HEAD preserves dirty file, stage and current branch", async t => {
+  const { root, service, file } = await fixture(t);
+  await assert.rejects(service.createBranch("feature/first"), /Commit at least one/);
+  await fs.writeFile(file("tracked.txt"), "base");
+  await service.stage([file("tracked.txt")]); await service.commit("Initial");
+  const sha = cli(root, "rev-parse", "HEAD").trim();
+  await fs.writeFile(file("tracked.txt"), "edited");
+  await service.stage([file("tracked.txt")]);
+  await fs.writeFile(file("tracked.txt"), "working");
+  assert.deepEqual(await service.createBranch("feature/editor"), { name: "feature/editor", sha });
+  assert.equal(cli(root, "branch", "--show-current").trim(), "work");
+  assert.equal(cli(root, "rev-parse", "feature/editor").trim(), sha);
+  assert.equal(cli(root, "show", ":tracked.txt"), "edited");
+  assert.equal(await fs.readFile(file("tracked.txt"), "utf8"), "working");
+  assert.ok((await service.status()).branches.includes("feature/editor"));
+  await assert.rejects(service.createBranch("feature/editor"));
+  await assert.rejects(service.createBranch("--force"), /Enter a branch name/);
+  await assert.rejects(service.createBranch("a..b"));
+});
