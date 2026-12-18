@@ -679,8 +679,7 @@ export function SettingsPage(props: Props) {
                     <div>
                       <div className="settings-row-title">Scoped git actions</div>
                       <div className="settings-row-note">
-                        Stage and commit operations run from the open folder and only include its files — parent repositories are
-                        never touched.
+                        Stage or unstage individual files. Commit includes only the Git index, and requires opening the repository root.
                       </div>
                     </div>
                     <GitBranch size={16} className="muted" />

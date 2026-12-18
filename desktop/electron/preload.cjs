@@ -46,7 +46,9 @@ contextBridge.exposeInMainWorld("anyway", {
     status: () => invoke("git:status"),
     diff: (filePath, staged) => invoke("git:diff", filePath, staged),
     stage: (paths) => invoke("git:stage", paths),
+    unstage: (file) => invoke("git:unstage", file),
     commit: (message) => invoke("git:commit", message),
+    push: () => invoke("git:push"),
   },
   terminal: {
     run: (command) => invoke("term:run", command),

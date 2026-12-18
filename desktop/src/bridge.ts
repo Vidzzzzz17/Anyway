@@ -7,10 +7,12 @@ export type GitFile = {
   working: string;
   untracked: boolean;
   staged: boolean;
+  conflicted: boolean;
 };
 
 export type GitStatus = {
   isRepo: boolean;
+  atRoot: boolean;
   branch: string;
   files: GitFile[];
   ahead: number;
@@ -189,7 +191,9 @@ export type AnywayApi = {
     status: () => Promise<GitStatus>;
     diff: (filePath: string, staged?: boolean) => Promise<{ diff: string; error?: string }>;
     stage: (paths?: string[]) => Promise<{ ok: boolean }>;
+    unstage: (file: string) => Promise<{ ok: boolean }>;
     commit: (message: string) => Promise<{ output: string }>;
+    push: () => Promise<{ pushed: boolean; branch?: string }>;
   };
   terminal: {
     run: (command: string) => Promise<{ pid: number }>;
