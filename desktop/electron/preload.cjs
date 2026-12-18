@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld("anyway", {
     list: (dir) => invoke("fs:list", dir),
     listAll: () => invoke("fs:listAll"),
     read: (filePath) => invoke("fs:read", filePath),
-    write: (filePath, content) => invoke("fs:write", filePath, content),
+    write: (filePath, content, savedContent) => invoke("fs:write", filePath, content, savedContent),
     applyReviewed: (changes) => invoke("fs:applyReviewed", changes),
     create: (parent, name, type) => invoke("fs:create", parent, name, type),
     readSearchTarget: (filePath) => invoke("fs:readSearchTarget", filePath),

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { captureReviewFile, applyReviewedChanges } from "../electron/services/reviewed-files.mjs";
+import { captureReviewFile, applyReviewedChanges, saveEditorFile } from "../electron/services/reviewed-files.mjs";
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-reviewed-"));
@@ -84,4 +84,35 @@ test("an unpaired Unicode surrogate cannot change any reviewed target", async (t
   assert.match(result.failure, /Invalid reviewed update/);
   assert.equal(await fs.readFile(one, "utf8"), baseline);
   assert.equal(await fs.readFile(two, "utf8"), baseline);
+});
+
+test("manual save compares the last saved text and preserves external edits", async t => {
+  const {root, one, baseline} = await fixture(t);
+  await saveEditorFile(root, one, "first save", baseline);
+  assert.equal(await fs.readFile(one, "utf8"), "first save");
+  await fs.writeFile(one, "external edit");
+  await assert.rejects(saveEditorFile(root, one, "unsaved editor buffer", "first save"), /changed on disk/);
+  assert.equal(await fs.readFile(one, "utf8"), "external edit");
+  await saveEditorFile(root, one, "second save", "external edit");
+  assert.equal(await fs.readFile(one, "utf8"), "second save");
+  await fs.unlink(one);
+  await assert.rejects(saveEditorFile(root, one, "unsaved editor buffer", "second save"), /missing/);
+  await assert.rejects(fs.stat(one), {code:"ENOENT"});
+});
+test("manual save refuses an absent baseline or a switched workspace", async t => {
+  const {root, one, baseline} = await fixture(t);
+  await assert.rejects(saveEditorFile(root, one, "new edit"), /baseline/);
+  await assert.rejects(saveEditorFile(root, one, "new edit", baseline, () => false), /changed on disk/);
+  assert.equal(await fs.readFile(one, "utf8"), baseline);
+});
+test("manual save rejects a directory symlink that escapes the workspace", async t => {
+  const {root} = await fixture(t);
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-external-"));
+  t.after(() => fs.rm(outside, {recursive:true,force:true}));
+  const linked = path.join(root, "linked");
+  const target = path.join(outside, "external.txt");
+  await fs.writeFile(target, "keep");
+  await fs.symlink(outside, linked, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(saveEditorFile(root, path.join(linked, "external.txt"), "replace", "keep"), /changed on disk/);
+  assert.equal(await fs.readFile(target, "utf8"), "keep");
 });

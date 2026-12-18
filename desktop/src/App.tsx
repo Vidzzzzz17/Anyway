@@ -705,7 +705,7 @@ export default function App() {
     }
     const content = tab.content;
     try {
-      const result = await api.fs.write(tab.path, content);
+      const result = await api.fs.write(tab.path, content, tab.saved);
       setTabs((prev) =>
         prev.map((item) => (item.path === tab.path ? { ...item, saved: content, mtimeMs: result.mtimeMs } : item)),
       );

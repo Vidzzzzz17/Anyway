@@ -124,7 +124,7 @@ function registerIpc(win) {
   handle("fs:list", (dir) => files.listDir(dir));
   handle("fs:listAll", () => files.listAll());
   handle("fs:read", (filePath) => files.readFile(filePath));
-  handle("fs:write", (filePath, content) => files.writeFile(filePath, content));
+  handle("fs:write", (filePath, content, savedContent) => files.writeFile(filePath, content, savedContent));
   handle("fs:applyReviewed", (changes) => files.applyReviewed(changes));
   handle("fs:create", (parent, name, type) => files.createEntry(parent, name, type));
   handle("fs:readSearchTarget", (filePath) => files.readSearchTarget(filePath));
@@ -353,6 +353,21 @@ app.whenReady().then(async () => {
             return {name:created.name, sha:created.sha, currentBranch:after.branch, unchanged:true};
           })()`);
           console.log("SMOKE BRANCH " + JSON.stringify(result));
+        }
+
+        if (process.env.ANYWAY_SMOKE_EDITOR_SAVE === "1") {
+          const target = path.join(path.resolve(process.env.ANYWAY_SMOKE_FOLDER), "save-fixture.txt");
+          const serialized = JSON.stringify(target);
+          const baseline = await mainWindow.webContents.executeJavaScript(`window.anyway.fs.read(${serialized})`);
+          await mainWindow.webContents.executeJavaScript(`window.anyway.fs.write(${serialized}, "normal editor save", ${JSON.stringify(baseline.content)})`);
+          if (fs.readFileSync(target, "utf8") !== "normal editor save") throw new Error("Normal save failed");
+          fs.writeFileSync(target, "external edit", "utf8");
+          const protectedSave = await mainWindow.webContents.executeJavaScript(`(async () => {
+            try { await window.anyway.fs.write(${serialized}, "unsaved editor text", "normal editor save"); return false; }
+            catch (error) { return error.message.includes("changed on disk") && error.message.includes("Save As"); }
+          })()`);
+          if (!protectedSave || fs.readFileSync(target, "utf8") !== "external edit") throw new Error("Stale save protection failed");
+          console.log("SMOKE EDITOR SAVE " + JSON.stringify({normal:true, staleProtected:true}));
         }
 
         if (process.env.ANYWAY_SMOKE_NAVIGATION === "1") {
