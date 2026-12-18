@@ -30,3 +30,16 @@ For comparison, see [Cursor's feature help](https://cursor.com/help) and [Cursor
 - **F2:** review the exact files and proposed diff before changing supported local JS/TS symbols. Renames that can't prove bounded workspace coverage are refused. Preview remains useful even when applying is unavailable.
 - **Diagnostics:** JS/TS syntax checks read only the active buffer. A separate Run menu option reviews and runs an existing root `scripts.typecheck` command, with compiler output links. This is not full-time project-wide language-server diagnostics.
 - **Debugging:** the local Node debugger runs a reviewed, saved workspace script using the installed Node runtime. It supports an entry pause, a selected-line breakpoint, stepping, and source links for local stack frames. It is not a full VS Code extension or debug-adapter host.
+
+
+## Source Control candidate
+
+Open Source Control from the Explorer or Command Palette. Use + and − to stage or unstage individual files without discarding edits. A file with different staged and working versions appears in both lists. **Commit staged** uses the existing Git index and does not run a new stage operation. Open the repository root to commit.
+
+**Push to GitHub** uses the local Git installation and a single credential-free HTTPS GitHub URL configured as the origin push destination. Confirm the repository, same-named destination branch and exact commit. Any history required by that commit can be sent. Uncommitted work, tags and submodule pushes are not included. Existing Git hooks can run; Git still enforces fast-forward and server-side branch protection. No force-push, new remote, sign-in flow, or PR publishing is built into this feature. Use the terminal for other remotes or authentication setup.
+
+Tests use real local Git repositories for staging and commits and an injected transport for the approval and staleness checks plus an actual push to a disposable local bare repository. They do not write to GitHub. The Windows installer smoke exercises the Source Control UI with a disposable local repository.
+
+## Reviewed Replace
+
+In Find in Files, open **Replace in saved files**, type the replacement (or leave it empty to remove matches), and choose **Preview replacements**. This uses literal text, respects Match case and Whole word, and only considers files covered by the bounded Search scan. It does not run an AI model. Review each diff and use Accept all, Discard, or guarded Undo. It refuses unsaved editor buffers and batches with 150 or more matches or more than 16 matching files. It rechecks the search and original file snapshots before applying. Files that the search skips, such as binary, generated, oversized, or linked files, are not changed.

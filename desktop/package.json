@@ -1,7 +1,7 @@
 {
   "name": "anyway-desktop",
   "productName": "Anyway",
-  "version": "0.1.2",
+  "version": "0.1.13",
   "private": true,
   "description": "Anyway — a review-first AI coding app for Windows",
   "author": "Substrate",
@@ -22,7 +22,7 @@
     "@lezer/javascript": "1.5.7",
     "ai": "^7.1.1",
     "typescript": "^5.8.3",
-    "zod": "^3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@codemirror/lang-css": "^6.3.1",

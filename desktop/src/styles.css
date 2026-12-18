@@ -3154,3 +3154,27 @@ button.status-item:hover {
 .palette-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
 .palette-jump { display: inline-flex; align-items: center; gap: 5px; }
 .palette-jump:disabled { opacity: .5; }
+
+.git-file-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.git-file-row .git-row {
+  flex: 1;
+  min-width: 0;
+}
+.git-file-row > .icon-button { flex-shrink: 0; }
+.git-push-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.replace-panel { margin: 0 10px 8px; font-size: 11px; }
+.replace-panel summary { cursor: pointer; color: var(--text-dim); padding-block: 6px; }
+.replace-panel label { display: block; padding-block: 5px; }
+.replace-panel input { display: block; width: 100%; border: 1px solid var(--border); border-radius: 5px; background: transparent; padding: 6px; color: inherit; }
+.replace-panel .primary-button { width: 100%; margin-top: 6px; }

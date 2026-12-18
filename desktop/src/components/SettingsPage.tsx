@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { api, errorMessage, type AiProvider, type ModelCatalog, type ModelInfo, type Settings, type Theme } from "../bridge";
 
-type Section = "general" | "appearance" | "models" | "agents" | "source" | "about";
+type Section = "general" | "appearance" | "models" | "agents" | "source" | "privacy" | "about";
 
 type Props = {
   settings: Settings;
@@ -39,6 +39,7 @@ const sections: { id: Section; label: string; icon: typeof SettingsIcon }[] = [
   { id: "models", label: "Models", icon: Cpu },
   { id: "agents", label: "Agents", icon: Sparkles },
   { id: "source", label: "Source Control", icon: GitBranch },
+  { id: "privacy", label: "Privacy", icon: ShieldCheck },
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -172,12 +173,13 @@ function ProviderKeyForm(props: {
   );
 }
 
-function Switch(props: { checked: boolean; onChange: (checked: boolean) => void; label: string }) {
+function Switch(props: { disabled?: boolean; checked: boolean; onChange: (checked: boolean) => void; label: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={props.checked}
+      disabled={props.disabled}
       aria-label={props.label}
       className={`switch${props.checked ? " is-on" : ""}`}
       onClick={() => props.onChange(!props.checked)}
@@ -234,6 +236,25 @@ export function SettingsPage(props: Props) {
   const note = (key: string) => messages[key];
   const setMessage = (key: string) => (message: Message | null) =>
     setMessages((prev) => ({ ...prev, [key]: message }));
+
+  const updateHistory = async (enabled?: boolean) => {
+    setBusy("workspace-history");
+    setMessage("workspace-history")(null);
+    try {
+      const next = enabled === undefined
+        ? await api.settings.clearWorkspaceHistory()
+        : await api.settings.setWorkspaceHistory(enabled);
+      props.onChange(next);
+      setMessage("workspace-history")({
+        tone: "ok",
+        text: enabled ? "New workspaces will be remembered." : "Workspace history cleared. Your files are unchanged.",
+      });
+    } catch (error) {
+      setMessage("workspace-history")({ tone: "error", text: errorMessage(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const selectModel = async (model: ModelInfo) => {
     await apply({ provider: model.provider, model: model.id });
@@ -375,10 +396,13 @@ export function SettingsPage(props: Props) {
                   <div className="settings-row">
                     <div>
                       <div className="settings-row-title">Restore last folder</div>
-                      <div className="settings-row-note">Reopen your most recent workspace when Anyway starts.</div>
+                      <div className="settings-row-note">{props.settings.rememberWorkspaceHistory
+                        ? "Reopen your most recent workspace when Anyway starts."
+                        : "Turn on workspace history in Privacy to use this."}</div>
                     </div>
                     <Switch
                       label="Restore last folder"
+                      disabled={!props.settings.rememberWorkspaceHistory}
                       checked={props.settings.autoOpenFolder}
                       onChange={(checked) => void apply({ autoOpenFolder: checked })}
                     />
@@ -679,8 +703,7 @@ export function SettingsPage(props: Props) {
                     <div>
                       <div className="settings-row-title">Scoped git actions</div>
                       <div className="settings-row-note">
-                        Stage and commit operations run from the open folder and only include its files — parent repositories are
-                        never touched.
+                        Stage or unstage individual files. Commit includes only the Git index, and requires opening the repository root.
                       </div>
                     </div>
                     <GitBranch size={16} className="muted" />
@@ -692,6 +715,43 @@ export function SettingsPage(props: Props) {
                     </div>
                     <span className="settings-badge">git CLI</span>
                   </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          {section === "privacy" ? (
+            <>
+              <h1>Privacy</h1>
+              <div className="settings-group">
+                <div className="settings-group-title">On this device</div>
+                <div className="settings-card">
+                  <div className="settings-row">
+                    <div>
+                      <div className="settings-row-title">Remember recent workspaces</div>
+                      <div className="settings-row-note">Folder paths are encrypted on disk. Turning this off clears the list and stops reopening the last folder.</div>
+                    </div>
+                    <Switch
+                      label="Remember recent workspaces"
+                      checked={props.settings.rememberWorkspaceHistory}
+                      disabled={busy !== null}
+                      onChange={(enabled) => void updateHistory(enabled)}
+                    />
+                  </div>
+                  <div className="settings-row">
+                    <div>
+                      <div className="settings-row-title">Clear workspace history</div>
+                      <div className="settings-row-note">Forget saved folder paths. Your current workspace and files stay open and unchanged.</div>
+                    </div>
+                    <button type="button" className="ghost-button" onClick={() => void updateHistory()} disabled={busy !== null}>
+                      <Trash2 size={13} /> Clear history
+                    </button>
+                  </div>
+                  {note("workspace-history") ? (
+                    <div role="status" className={`form-message is-${note("workspace-history")?.tone}`}>
+                      {note("workspace-history")?.text}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </>

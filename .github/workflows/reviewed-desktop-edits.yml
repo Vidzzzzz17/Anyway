@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['desktop/**', '.github/anyway-reviewed-desktop.mjs', '.github/workflows/reviewed-desktop-edits.yml']
   push:
-    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test, feature/test-failure-source]
+    branches: [fix/desktop-reviewed-diffs, feature/desktop-responsive-tab, feature/approved-project-test, feature/test-failure-source, feature/desktop-source-control, feature/desktop-reviewed-replace, security/desktop-release-hardening, feature/workspace-privacy, release/final-readiness-20261218]
 
 permissions:
   contents: read
@@ -20,15 +20,30 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: node --experimental-strip-types --test desktop/tests/reviewed-files.test.mjs desktop/tests/tab-completion.test.mjs desktop/tests/project-test.test.mjs desktop/tests/test-failure-locations.test.mjs
       - run: npm ci
         working-directory: desktop
-      - run: node --test desktop/tests/agent-changes.test.mjs
-      - run: node --test desktop/tests/syntax-diagnostics.test.mjs
-      - run: node --experimental-strip-types --test desktop/tests/local-identifier-tab.test.mjs desktop/tests/workspace-commands.test.mjs desktop/tests/outline-history.test.mjs desktop/tests/workspace-search.test.mjs
+      - name: Run the complete desktop regression suite
+        run: node --experimental-strip-types --test
+        working-directory: desktop
       - run: npm run typecheck
         working-directory: desktop
       - run: npm run build
+        working-directory: desktop
+      - name: Version the private candidate
+        if: github.head_ref == 'feature/desktop-source-control' || github.ref_name == 'feature/desktop-source-control'
+        run: npm version 0.1.9 --no-git-tag-version
+        working-directory: desktop
+      - name: Version the private Replace candidate
+        if: github.head_ref == 'feature/desktop-reviewed-replace' || github.ref_name == 'feature/desktop-reviewed-replace'
+        run: npm version 0.1.10 --no-git-tag-version
+        working-directory: desktop
+      - name: Version the private security candidate
+        if: github.head_ref == 'security/desktop-release-hardening' || github.ref_name == 'security/desktop-release-hardening'
+        run: npm version 0.1.11 --no-git-tag-version
+        working-directory: desktop
+      - name: Version the private workspace privacy candidate
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        run: npm version 0.1.12 --no-git-tag-version
         working-directory: desktop
       - run: npx electron-builder --win nsis --publish never
         working-directory: desktop
@@ -42,7 +57,21 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP 'AnywayReviewInstall'
           $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -WindowStyle Hidden -PassThru
           if (-not $install.WaitForExit(90000) -or $install.ExitCode -ne 0) { throw 'Installation failed' }
+          if (($env:GITHUB_HEAD_REF -in @('feature/workspace-privacy','release/final-readiness-20261218')) -or ($env:GITHUB_REF_NAME -in @('feature/workspace-privacy','release/final-readiness-20261218'))) { $env:ANYWAY_CHECK_WORKSPACE_PRIVACY = '1' }
           node .github/anyway-reviewed-desktop.mjs (Join-Path $dest 'Anyway.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:ANYWAY_CHECK_WORKSPACE_PRIVACY -eq '1') {
+            $sha = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
+            $blocked = $false
+            try {
+              & desktop/scripts/verify-public-windows.ps1 -Installer $installer.FullName -InstalledEditor (Join-Path $dest 'Anyway.exe') -ExpectedSha256 $sha -ExpectedPublisher 'CI fixture: no publisher'
+            } catch {
+              if ($_.Exception.Message -notmatch '^Public release blocked: .* no valid publisher signature \(NotSigned\)') { throw }
+              Write-Output 'Public release gate rejected the unsigned installer as expected.'
+              $blocked = $true
+            }
+            if (-not $blocked) { throw 'Public release verification unexpectedly accepted the unsigned fixture.' }
+          }
       - name: Hash the tested 0.1.2 candidate
         if: github.ref_name == 'feature/desktop-responsive-tab'
         shell: pwsh
@@ -75,3 +104,111 @@ jobs:
           name: anyway-approved-project-tests-windows-candidate
           path: desktop/release/Anyway-Setup-*-x64.exe
           if-no-files-found: error
+      - name: Hash the private Source Control installer
+        if: github.head_ref == 'feature/desktop-source-control' || github.ref_name == 'feature/desktop-source-control'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.9-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.9'; sha256 = $sha } |
+            ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'feature/desktop-source-control' || github.ref_name == 'feature/desktop-source-control'
+        with:
+          name: anyway-0.1.9-private-source-control
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.9-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+      - name: Hash the private Replace installer
+        if: github.head_ref == 'feature/desktop-reviewed-replace' || github.ref_name == 'feature/desktop-reviewed-replace'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.10-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.10'; sha256 = $sha } |
+            ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'feature/desktop-reviewed-replace' || github.ref_name == 'feature/desktop-reviewed-replace'
+        with:
+          name: anyway-0.1.10-private-reviewed-replace
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.10-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+      - name: Hash the private security installer
+        if: github.head_ref == 'security/desktop-release-hardening' || github.ref_name == 'security/desktop-release-hardening'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.11-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.11'; sha256 = $sha } |
+            ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'security/desktop-release-hardening' || github.ref_name == 'security/desktop-release-hardening'
+        with:
+          name: anyway-0.1.11-private-security-candidate
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.11-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+      - name: Hash the private workspace privacy installer
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.12-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{ source_commit = $env:GITHUB_SHA; version = '0.1.12'; sha256 = $sha } |
+            ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'feature/workspace-privacy' || github.ref_name == 'feature/workspace-privacy'
+        with:
+          name: anyway-0.1.12-private-workspace-privacy
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.12-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json
+
+      - name: Hash the integrated candidate after the Windows clean install
+        if: github.head_ref == 'release/final-readiness-20261218' || github.ref_name == 'release/final-readiness-20261218'
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'desktop/release/Anyway-Setup-0.1.13-x64.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($file.Name)" | Set-Content -Encoding ascii desktop/release/SHA256SUMS.txt
+          @{
+            source_commit = $env:GITHUB_SHA
+            workflow_run = $env:GITHUB_RUN_ID
+            version = '0.1.13'
+            artifact = $file.Name
+            sha256 = $sha
+            signature = 'unsigned'
+            publication = 'test-only'
+          } | ConvertTo-Json | Set-Content -Encoding ascii desktop/release/BUILD-PROVENANCE.json
+      - uses: actions/upload-artifact@v4
+        if: github.head_ref == 'release/final-readiness-20261218' || github.ref_name == 'release/final-readiness-20261218'
+        with:
+          name: anyway-0.1.13-integrated-test-only
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/Anyway-Setup-0.1.13-x64.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/BUILD-PROVENANCE.json

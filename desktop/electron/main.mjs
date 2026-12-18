@@ -1,12 +1,13 @@
 import { app, BrowserWindow, ipcMain, Menu, dialog, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as files from "./services/files.mjs";
 import { runCompilerNavigation } from "./services/compiler-navigation-job.mjs";
+import { createReplaceReview } from "./services/replace-review.mjs";
 import { createRenameReview } from "./services/rename-review.mjs";
 import { readNavigationTarget, searchSymbols } from "./services/symbol-navigation.mjs";
-import * as git from "./services/git.mjs";
+import { createGitService } from "./services/git.mjs";
 import * as terminal from "./services/terminal.mjs";
 import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
@@ -15,7 +16,9 @@ import * as settings from "./services/settings.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
-const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+const desktopEntry = path.join(__dirname, "../dist/index.html");
+const trustedPage = devServerUrl ? new URL(devServerUrl).href : pathToFileURL(desktopEntry).href;
 
 let mainWindow = null;
 const projectTests = new ProjectTestRunner(files.getRoot);
@@ -50,7 +53,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
     },
@@ -67,8 +70,9 @@ function createWindow() {
     if (url !== current) event.preventDefault();
   });
 
-  if (devServerUrl) win.loadURL(devServerUrl);
-  else win.loadFile(path.join(__dirname, "../dist/index.html"));
+  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  if (devServerUrl) win.loadURL(trustedPage);
+  else win.loadFile(desktopEntry);
 
   return win;
 }
@@ -79,7 +83,13 @@ function registerIpc(win) {
   };
   files.setChangeHandler(() => send("fs:changed"));
 
-  const handle = (channel, fn) => ipcMain.handle(channel, async (event, ...args) => fn(...args, event));
+  const handle = (channel, fn) => ipcMain.handle(channel, async (event, ...args) => {
+    if (event.sender !== win.webContents || !event.senderFrame ||
+        event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedPage) {
+      throw new Error("This window is not authorized to use Anyway desktop functions.");
+    }
+    return fn(...args, event);
+  });
 
   handle("window:minimize", () => win.minimize());
   handle("window:toggleMaximize", () => {
@@ -158,6 +168,9 @@ function registerIpc(win) {
   const renameReview = createRenameReview(files.getNavigationWorkspace, files.applyReviewed);
   handle("fs:renamePreview", (request) => renameReview.preview(request));
   handle("fs:applyRename", (token) => renameReview.apply(token));
+  const replaceReview = createReplaceReview(files.getNavigationWorkspace, files.search, files.applyReviewed);
+  handle("fs:replacePreview", (request) => replaceReview.preview(request));
+  handle("fs:applyReplace", (token) => replaceReview.apply(token));
   handle("fs:readSymbolTarget", async (filePath) => {
     const workspace = files.getNavigationWorkspace();
     const snapshot = await readNavigationTarget(workspace, filePath);
@@ -166,10 +179,25 @@ function registerIpc(win) {
   });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
 
+  const git = createGitService(files.getNavigationWorkspace);
   handle("git:status", () => git.status());
   handle("git:diff", (filePath, staged) => git.diff(filePath, staged));
   handle("git:stage", (paths) => git.stage(paths));
+  handle("git:unstage", (file) => git.unstage(file));
   handle("git:commit", (message) => git.commit(message));
+  handle("git:push", (event) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
+      throw new Error("Open Source Control to push.");
+    return git.push(async ({ branch, sha, url }) => {
+      const decision = await dialog.showMessageBox(win, {
+        type: "warning", title: "Push to GitHub", message: "Push committed changes to GitHub?",
+        detail: "Repository: " + url + "\nBranch: " + branch + "\nCommit: " + sha +
+          "\n\nGit sends the missing history reachable from this commit. Uncommitted files are not included. Configured Git hooks may run.",
+        buttons: ["Cancel", "Push"], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      return decision.response === 1 && !win.isDestroyed();
+    });
+  });
 
   handle("term:run", (command) => {
     if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a terminal command.");
@@ -234,6 +262,8 @@ function registerIpc(win) {
   handle("ai:models", () => ai.models());
 
   handle("settings:get", () => settings.publicSettings());
+  handle("settings:setWorkspaceHistory", (enabled) => settings.setWorkspaceHistory(enabled));
+  handle("settings:clearWorkspaceHistory", () => settings.clearWorkspaceHistory());
   handle("settings:setKey", (provider, key) => settings.setKey(provider, key));
   handle("settings:clearKey", (provider) => settings.clearKey(provider));
   handle("settings:setPreference", (patch) => settings.setPreference(patch));

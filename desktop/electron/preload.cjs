@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld("anyway", {
     syntax: (extension, buffer) => invoke("fs:syntax", extension, buffer),
     symbols: (request) => invoke("fs:symbols", request),
     renamePreview: (request) => invoke("fs:renamePreview", request),
+    replacePreview: (request) => invoke("fs:replacePreview", request),
+    applyReplace: (token) => invoke("fs:applyReplace", token),
     applyRename: (token) => invoke("fs:applyRename", token),
     readSymbolTarget: (filePath) => invoke("fs:readSymbolTarget", filePath),
     rank: (query, limit) => invoke("fs:rank", query, limit),
@@ -46,7 +48,9 @@ contextBridge.exposeInMainWorld("anyway", {
     status: () => invoke("git:status"),
     diff: (filePath, staged) => invoke("git:diff", filePath, staged),
     stage: (paths) => invoke("git:stage", paths),
+    unstage: (file) => invoke("git:unstage", file),
     commit: (message) => invoke("git:commit", message),
+    push: () => invoke("git:push"),
   },
   terminal: {
     run: (command) => invoke("term:run", command),
@@ -77,6 +81,8 @@ contextBridge.exposeInMainWorld("anyway", {
   },
   settings: {
     get: () => invoke("settings:get"),
+    setWorkspaceHistory: (enabled) => invoke("settings:setWorkspaceHistory", enabled),
+    clearWorkspaceHistory: () => invoke("settings:clearWorkspaceHistory"),
     setKey: (provider, key) => invoke("settings:setKey", provider, key),
     clearKey: (provider) => invoke("settings:clearKey", provider),
     setPreference: (patch) => invoke("settings:setPreference", patch),
