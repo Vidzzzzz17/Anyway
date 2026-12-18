@@ -3178,3 +3178,7 @@ button.status-item:hover {
 .replace-panel label { display: block; padding-block: 5px; }
 .replace-panel input { display: block; width: 100%; border: 1px solid var(--border); border-radius: 5px; background: transparent; padding: 6px; color: inherit; }
 .replace-panel .primary-button { width: 100%; margin-top: 6px; }
+
+.git-commit-box input { width: 100%; padding: 8px; border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 5px; box-sizing: border-box; }
+.git-commit-box details { max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+.git-commit-box details summary { cursor: pointer; }

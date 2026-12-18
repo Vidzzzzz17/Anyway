@@ -185,6 +185,7 @@ function registerIpc(win) {
   handle("git:stage", (paths) => git.stage(paths));
   handle("git:unstage", (file) => git.unstage(file));
   handle("git:commit", (message) => git.commit(message));
+  handle("git:create-branch", (name) => git.createBranch(name));
   handle("git:push", (event) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
       throw new Error("Open Source Control to push.");
@@ -339,6 +340,19 @@ app.whenReady().then(async () => {
             return {ok:tested.ok, model:tested.model, summary:response.summary, plan:response.plan, fileWrites:response.files.length};
           })()`);
           console.log("SMOKE EMBEDDED " + JSON.stringify(result));
+        }
+
+        if (process.env.ANYWAY_SMOKE_BRANCH === "1") {
+          const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+            const before = await window.anyway.git.status();
+            if (!before.atRoot || before.branch !== "work") throw new Error("Disposable Git fixture was not opened");
+            const created = await window.anyway.git.createBranch("feature/installed-editor");
+            const after = await window.anyway.git.status();
+            if (after.branch !== "work" || !after.branches.includes(created.name) ||
+                JSON.stringify(before.files) !== JSON.stringify(after.files)) throw new Error("Branch creation changed working edits");
+            return {name:created.name, sha:created.sha, currentBranch:after.branch, unchanged:true};
+          })()`);
+          console.log("SMOKE BRANCH " + JSON.stringify(result));
         }
 
         if (process.env.ANYWAY_SMOKE_NAVIGATION === "1") {

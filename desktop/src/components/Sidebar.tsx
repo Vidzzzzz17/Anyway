@@ -65,6 +65,7 @@ type Props = {
   onOpenGitDiff: (filePath: string, staged: boolean) => void;
   onStageAll: () => void;
   onPush: () => void;
+  onCreateBranch: (name: string) => Promise<boolean>;
   gitBusy: boolean;
   onChangeStage: (path: string, unstage: boolean) => void;
   onRefreshGit: () => void;
@@ -166,6 +167,7 @@ function GitRow({ file, staged, busy, onOpen, onStage }: {
 export function Sidebar(props: Props) {
   const [promo, setPromo] = useState(true);
   const [replacement, setReplacement] = useState("");
+  const [branchName, setBranchName] = useState("");
   const changed = props.git?.files.length ?? 0;
   const staged = useMemo(() => props.git?.files.filter((file) => file.staged) ?? [], [props.git]);
   const unstaged = useMemo(() => props.git?.files.filter((file) => file.untracked || file.working !== " " || file.conflicted) ?? [], [props.git]);
@@ -396,6 +398,17 @@ export function Sidebar(props: Props) {
                     </span>
                   ) : null}
                 </div>
+                {props.git.atRoot ? <div className="git-commit-box">
+                  <details><summary>Local branches ({props.git.branches.length})</summary>
+                    <ul>{props.git.branches.map(name => <li key={name}>{name === props.git?.branch ? "• " : ""}{name}</li>)}</ul>
+                  </details>
+                  <input aria-label="New local branch name" value={branchName} maxLength={100} placeholder="feature/new-branch" onChange={event => setBranchName(event.target.value)} />
+                  <button type="button" className="text-button git-push-button" disabled={!branchName.trim() || props.gitBusy}
+                    onClick={async () => { if (await props.onCreateBranch(branchName.trim())) setBranchName(""); }}>
+                    <Plus size={14} /> Create local branch
+                  </button>
+                  <div className="git-clean">Starts from the current commit without switching or moving edits.</div>
+                </div> : null}
                 <div className="git-commit-box">
                   {!props.git.atRoot ? <div className="git-clean">Open the repository root to commit or push.</div> : null}
                   <textarea

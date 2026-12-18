@@ -1,7 +1,7 @@
 {
   "name": "anyway-desktop",
   "productName": "Anyway",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "Anyway — a review-first AI coding app for Windows",
   "author": "Substrate",
@@ -53,7 +53,10 @@
     "productName": "Anyway",
     "artifactName": "Anyway-${version}-${arch}.${ext}",
     "compression": "normal",
-    "asarUnpack": ["electron/services/compiler-navigation*.mjs", "**/node_modules/typescript/**/*"],
+    "asarUnpack": [
+      "electron/services/compiler-navigation*.mjs",
+      "**/node_modules/typescript/**/*"
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -67,8 +70,18 @@
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "mac": {
@@ -76,7 +89,13 @@
       "category": "public.app-category.developer-tools",
       "identity": null,
       "target": [
-        { "target": "dmg", "arch": ["x64", "arm64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ]
     },
     "dmg": {

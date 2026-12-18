@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld("anyway", {
     stage: (paths) => invoke("git:stage", paths),
     unstage: (file) => invoke("git:unstage", file),
     commit: (message) => invoke("git:commit", message),
+    createBranch: (name) => invoke("git:create-branch", name),
     push: () => invoke("git:push"),
   },
   terminal: {
