@@ -30,19 +30,26 @@ for _ in $(seq 1 85); do
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 adb shell input keyevent 82
+adb shell wm dismiss-keyguard
+adb shell wm size 1080x1920
+adb shell wm density 320
 adb install "$apk"
 adb shell am start -W -n "$package/.MainActivity" | grep -F 'Status: ok'
+sleep 8
+adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
 ui() { adb shell uiautomator dump /sdcard/window.xml >/dev/null; adb pull /sdcard/window.xml "$RUNNER_TEMP/anyway-ui.xml" >/dev/null; }
 click() {
   ui
   coords="$(python3 - "$RUNNER_TEMP/anyway-ui.xml" "$1" <<'PY'
 import sys, xml.etree.ElementTree as E, re
 for n in E.parse(sys.argv[1]).iter("node"):
-    if n.get("text")==sys.argv[2] or n.get("content-desc")==sys.argv[2] or n.get("text","").startswith(sys.argv[2]+" · "):
+    if n.get("resource-id","").endswith(":"+"id/"+{"Document title":"document_title","Code or text":"code_or_text"}.get(sys.argv[2],"__not_a_field__")) or n.get("text")==sys.argv[2] or n.get("content-desc")==sys.argv[2] or n.get("text","").startswith(sys.argv[2]+" · "):
         x,y,a,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if a>x and b>y:
             print((x+a)//2,(y+b)//2);break
-else: raise SystemExit("Missing UI label: "+sys.argv[2])
+else:
+    print(open(sys.argv[1]).read(),file=sys.stderr)
+    raise SystemExit("Missing UI label: "+sys.argv[2])
 PY
 )"
   adb shell input tap $coords; sleep .5
@@ -55,14 +62,15 @@ PY
 click "Document title"
 adb shell input text Example
 click "Code or text"
-adb shell input text 'const%sanswer=42;'
+adb shell input text 'const%sanswer=42'
 click Save
 has "Saved locally"
 adb shell am force-stop "$package"
 adb shell am start -W -n "$package/.MainActivity"
+sleep 3
 click Open
 click Example
-has "const answer=42;"
+has "const answer=42"
 has "Opened local document"
 adb shell am force-stop "$package"
 adb install "$testapk"
@@ -71,7 +79,8 @@ adb shell am instrument -w "$package.test/$package.WidgetSmoke" | tee "$RUNNER_T
 grep -Fx WIDGET_HOST_SMOKE_OK "$RUNNER_TEMP/anyway-widget-test.txt"
 adb shell am force-stop "$package"
 adb shell am start -W -n "$package/.MainActivity"
+sleep 3
 click Open
 click Example
-has "const answer=42;"
+has "const answer=42"
 echo 'APK editor save/restart/open and real widget host PendingIntent guarded discard verified.'

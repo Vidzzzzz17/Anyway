@@ -35,8 +35,8 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL);
         button(bar,"New",()->confirmLeave(this::newDraft)); button(bar,"Open",this::openPicker); button(bar,"Save",this::save);
         root.addView(bar);
-        title = new EditText(this); title.setHint("Document title"); title.setContentDescription("Document title"); title.setSingleLine(true); title.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)}); root.addView(title);
-        editor = new EditText(this); editor.setContentDescription("Code or text"); editor.setHint("Write code or text here…"); editor.setGravity(Gravity.TOP|Gravity.START); editor.setTypeface(Typeface.MONOSPACE); editor.setTextSize(15);
+        title = new EditText(this); title.setId(R.id.document_title); title.setHint("Document title"); title.setContentDescription("Document title"); title.setSingleLine(true); title.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)}); root.addView(title);
+        editor = new EditText(this); editor.setId(R.id.code_or_text); editor.setContentDescription("Code or text"); editor.setHint("Write code or text here…"); editor.setGravity(Gravity.TOP|Gravity.START); editor.setTypeface(Typeface.MONOSPACE); editor.setTextSize(15);
         editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_TEXT)});
         root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
