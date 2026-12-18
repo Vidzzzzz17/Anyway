@@ -1,0 +1,75 @@
+package app.substrate.anyway.preview;
+
+import android.app.*;
+import android.appwidget.*;
+import android.content.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+public class WidgetSmoke extends Instrumentation {
+    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private static View find(View root,String description) {
+        if(description.contentEquals(root.getContentDescription()==null?"":root.getContentDescription()))return root;
+        if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){
+            View found=find(((ViewGroup)root).getChildAt(i),description); if(found!=null)return found;
+        }
+        return null;
+    }
+    @Override public void onStart(){
+        Bundle result=new Bundle(); AppWidgetHost host=null; int id=-1;
+        try{
+            Context ctx=getTargetContext(); AppWidgetManager manager=AppWidgetManager.getInstance(ctx);
+            ComponentName provider=new ComponentName(ctx.getPackageName(),ctx.getPackageName()+".ScratchWidget");
+            Activity activity=startActivitySync(new Intent(Intent.ACTION_MAIN).setClassName(ctx.getPackageName(),ctx.getPackageName()+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            runOnMainSync(()->{
+                EditText field=(EditText)find(activity.getWindow().getDecorView(),"Document title");
+                if(field==null)throw new AssertionError("Title field missing");
+                field.setText("dirty widget draft");
+            });
+            host=new AppWidgetHost(ctx,596); id=host.allocateAppWidgetId();
+            if(!manager.bindAppWidgetIdIfAllowed(id,provider))throw new AssertionError("Widget bind permission unavailable");
+            AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+            if(info==null||!provider.equals(info.provider))throw new AssertionError("Provider missing");
+            AppWidgetHost finalHost=host; int widgetId=id;
+            AtomicReference<AppWidgetHostView> view=new AtomicReference<>();
+            runOnMainSync(()->{
+                finalHost.startListening(); AppWidgetHostView attached=finalHost.createView(activity,widgetId,info);
+                activity.addContentView(attached,new ViewGroup.LayoutParams(480,200));view.set(attached);
+            });
+            Button button=null;
+            for(int attempt=0;attempt<30;attempt++){
+                AtomicReference<Button> candidate=new AtomicReference<>();
+                runOnMainSync(()->{
+                    int resource=ctx.getResources().getIdentifier("new_scratch","id",ctx.getPackageName());
+                    View child=view.get().findViewById(resource);
+                    if(child instanceof Button)candidate.set((Button)child);
+                });
+                button=candidate.get(); if(button!=null)break; SystemClock.sleep(200);
+            }
+            if(button==null)throw new AssertionError("RemoteViews button not inflated");
+            Button target=button;
+            runOnMainSync(()->{if(!target.performClick())throw new AssertionError("Widget has no click handler");});
+            boolean discarded=false;
+            for(int attempt=0;attempt<30;attempt++){
+                android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                if(root!=null){
+                    var matches=root.findAccessibilityNodeInfosByText("Discard");
+                    for(var node:matches)if("Discard".contentEquals(node.getText())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){discarded=true;break;}
+                }
+                if(discarded)break; SystemClock.sleep(200);
+            }
+            if(!discarded)throw new AssertionError("Widget action did not prompt before discard");
+            SystemClock.sleep(500);
+            AtomicReference<Boolean> ok=new AtomicReference<>(false);
+            runOnMainSync(()->{
+                View field=find(activity.getWindow().getDecorView(),"Document title");
+                ok.set(field instanceof EditText && ((EditText)field).getText().length()==0);
+            });
+            if(!ok.get())throw new AssertionError("New scratch did not open");
+            result.putString("stream","\nWIDGET_HOST_SMOKE_OK\n"); finish(Activity.RESULT_OK,result);
+        }catch(Throwable error){result.putString("stream","\nWIDGET_HOST_SMOKE_FAILED "+error+"\n");finish(Activity.RESULT_CANCELED,result);}
+        finally{if(host!=null){host.stopListening();if(id>=0)host.deleteAppWidgetId(id);}}
+    }
+}

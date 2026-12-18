@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+ android:background="#F2EFE7" android:padding="12dp">
+ <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+ android:text="Anyway • Scratch" android:textSize="15sp" android:textStyle="bold" android:textColor="#26342E"/>
+ <Button android:id="@+id/new_scratch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="New scratch"/>
+</LinearLayout>

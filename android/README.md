@@ -1,0 +1,3 @@
+# Anyway Scratch Android Preview 0.1.0
+
+Separate Android package app.substrate.anyway.preview. Native offline code/text scratch editor, not the Windows editor or an AI coding agent. Create, open, and explicitly save bounded local documents (200 documents, title ≤64 UTF-16 code units, body ≤65,536). Internal files and atomic saves, fail closed if last saved data changed. Widget New scratch opens a new buffer; dirty sessions prompt before discard. Widget never shows document contents. No Internet permission, external shell, Git, remote inference, sync or account. Save explicitly; unsaved data is not guaranteed to survive process death. Android debug APK is for owner testing only and unsigned for production. Windows untouched.
