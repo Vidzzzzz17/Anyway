@@ -1,0 +1,16 @@
+name: Workspace entry regression
+on:
+  push:
+    branches: [fix/exclusive-workspace-creation]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test desktop/tests/workspace-entry.test.mjs desktop/tests/reviewed-files.test.mjs
