@@ -29,7 +29,27 @@ public class WidgetSmoke extends Instrumentation {
                 field.setText("dirty widget draft");
             });
             host=new AppWidgetHost(ctx,596); id=host.allocateAppWidgetId();
-            if(!manager.bindAppWidgetIdIfAllowed(id,provider))throw new AssertionError("Widget bind permission unavailable");
+            if(!manager.bindAppWidgetIdIfAllowed(id,provider)){
+                int bindId=id;
+                runOnMainSync(()->activity.startActivityForResult(
+                    new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,bindId)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,provider),99));
+                boolean confirmed=false;
+                for(int attempt=0;attempt<40;attempt++){
+                    android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                    if(root!=null){
+                        for(String label:new String[]{"Create","Add","Add widget","Create widget","Allow"}){
+                            for(var node:root.findAccessibilityNodeInfosByText(label)){
+                                if(label.contentEquals(node.getText())&&node.isClickable()&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){confirmed=true;break;}
+                            }
+                            if(confirmed)break;
+                        }
+                    }
+                    if(confirmed)break;SystemClock.sleep(200);
+                }
+                if(!confirmed)throw new AssertionError("Disposable emulator widget bind dialog not confirmed");
+                for(int attempt=0;attempt<30&&manager.getAppWidgetInfo(id)==null;attempt++)SystemClock.sleep(200);
+            }
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null||!provider.equals(info.provider))throw new AssertionError("Provider missing");
             AppWidgetHost finalHost=host; int widgetId=id;

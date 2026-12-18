@@ -74,7 +74,6 @@ has "const answer=42"
 has "Opened local document"
 adb shell am force-stop "$package"
 adb install "$testapk"
-adb shell cmd appwidget grantbind --package "$package" --user 0
 adb shell am instrument -w "$package.test/$package.WidgetSmoke" | tee "$RUNNER_TEMP/anyway-widget-test.txt"
 grep -Fx WIDGET_HOST_SMOKE_OK "$RUNNER_TEMP/anyway-widget-test.txt"
 adb shell am force-stop "$package"
