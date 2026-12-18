@@ -137,3 +137,43 @@ click Open
 click Example
 has "const answer=42"
 echo 'Local AI missing-runtime path, explicit prompt, fixture response review/append, and no automatic save verified; no actual inference.'
+
+# Exact real runtime integration. Only disposable CI emulator gets an injected verified model file.
+realapk="$(realpath "$4")"; model="$(realpath "$5")"
+adb uninstall dev.substrate.localmodel.preview
+adb install "$realapk"
+adb shell 'run-as dev.substrate.localmodel.preview mkdir -p files'
+adb shell -T "run-as dev.substrate.localmodel.preview sh -c 'cat > files/qwen.gguf'" < "$model"
+click "Local AI"
+click "Local AI prompt"
+adb shell input text 'What%sis%s2+2?%sReply%swith%sonly%sthe%snumber.'
+click "Open local model"
+has "What is 2+2? Reply with only the number."
+if adb shell dumpsys input_method | grep -Fq "mInputShown=true"; then adb shell input keyevent 4; fi
+click "Generate on this device"
+for attempt in $(seq 1 60); do
+  sleep 3
+  ui
+  if grep -q "Generated locally; review before returning." "$RUNNER_TEMP/anyway-ui.xml"; then break; fi
+  if grep -q "Failed:" "$RUNNER_TEMP/anyway-ui.xml"; then cat "$RUNNER_TEMP/anyway-ui.xml"; exit 1; fi
+done
+has "Generated locally; review before returning."
+adb shell input swipe 540 1600 540 450 400
+ui
+python3 - "$RUNNER_TEMP/anyway-ui.xml" <<'PY'
+import sys,xml.etree.ElementTree as E,re
+nodes=list(E.parse(sys.argv[1]).iter("node"))
+answers=[n.get("text","") for n in nodes if n.get("resource-id","").endswith("/answer")]
+assert any(re.search(r"\b4\b",a) for a in answers),answers
+PY
+click "Return answer to requesting app"
+has "Review local AI answer"
+click "Append to scratch"
+has "Answer appended · Save to keep it"
+adb shell am force-stop "$package"
+adb shell am start -W -n "$package/.MainActivity"
+sleep 3
+click Open
+click Example
+has "const answer=42"
+echo 'REAL_LOCAL_MODEL_BRIDGE_OK: genuine pinned Qwen inference, user-approved return and append; no auto-save.'
