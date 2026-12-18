@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-apk="$(realpath "$1")"; testapk="$(realpath "$2")"
+apk="$(realpath "$1")"; testapk="$(realpath "$2")"; fixture="$(realpath "$3")"
 package='app.substrate.anyway.preview'
 test -c /dev/kvm
 sudo chown "$(id -u)" /dev/kvm
@@ -11,7 +11,7 @@ export PATH="$tools:$sdk/platform-tools:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 "$tools/sdkmanager" --install 'emulator' 'platform-tools' "$image" 'build-tools;35.0.0'
 "$sdk/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-"$sdk/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='$package' versionCode='1' versionName='0.1.0-preview'"
+"$sdk/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='$package' versionCode='2' versionName='0.1.1-preview'"
 export ANDROID_USER_HOME="$RUNNER_TEMP/anyway-android-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -62,7 +62,7 @@ click() {
   coords="$(python3 - "$RUNNER_TEMP/anyway-ui.xml" "$1" <<'PY'
 import sys, xml.etree.ElementTree as E, re
 for n in E.parse(sys.argv[1]).iter("node"):
-    if n.get("resource-id","").endswith(":"+"id/"+{"Document title":"document_title","Code or text":"code_or_text"}.get(sys.argv[2],"__not_a_field__")) or n.get("text")==sys.argv[2] or n.get("content-desc")==sys.argv[2] or n.get("text","").startswith(sys.argv[2]+" · "):
+    if n.get("resource-id","").endswith(":"+"id/"+{"Document title":"document_title","Code or text":"code_or_text"}.get(sys.argv[2],"__not_a_field__")) or (n.get("text") or "").casefold()==sys.argv[2].casefold() or n.get("content-desc")==sys.argv[2] or n.get("text","").startswith(sys.argv[2]+" · "):
         x,y,a,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if a>x and b>y:
             print((x+a)//2,(y+b)//2);break
@@ -102,3 +102,38 @@ click Open
 click Example
 has "const answer=42"
 echo 'APK editor save/restart/open and real widget host PendingIntent guarded discard verified.'
+
+# The separate test APK only simulates the intent contract. Never publish it.
+click "Local AI"
+click "Local AI prompt"
+adb shell input text Explain
+click "Open local model"
+has "Local model not installed"
+click OK
+adb install "$fixture"
+click "Local AI"
+click "Local AI prompt"
+adb shell input text Explain
+click "Open local model"
+has "TEST FIXTURE ONLY · no model inference"
+has "Explain"
+click "Return fixture answer"
+has "Review local AI answer"
+has "Fixture response only"
+click "Close"
+has "const answer=42"
+click "Local AI"
+click "Local AI prompt"
+adb shell input text Explain
+click "Open local model"
+has "Explain"
+click "Return fixture answer"
+click "Append to scratch"
+has "Answer appended · Save to keep it"
+adb shell am force-stop "$package"
+adb shell am start -W -n "$package/.MainActivity"
+sleep 3
+click Open
+click Example
+has "const answer=42"
+echo 'Local AI missing-runtime path, explicit prompt, fixture response review/append, and no automatic save verified; no actual inference.'

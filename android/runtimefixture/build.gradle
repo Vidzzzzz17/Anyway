@@ -1,0 +1,14 @@
+
+plugins { id 'com.android.application' }
+android {
+    namespace 'dev.substrate.localmodel.preview'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.substrate.localmodel.preview'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName 'test-fixture-only'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
