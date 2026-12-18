@@ -334,6 +334,17 @@ app.whenReady().then(async () => {
         fs.mkdirSync(outDir, { recursive: true });
         fs.writeFileSync(path.join(outDir, "smoke.png"), image.toPNG());
 
+        if (process.env.ANYWAY_SMOKE_ACCOUNT === "1") {
+          const accountState = await mainWindow.webContents.executeJavaScript("window.anyway.account.status()");
+          if (accountState.configured || accountState.user || accountState.code) throw Error("Expected unconfigured guest");
+          await mainWindow.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))");
+          await new Promise(resolve=>setTimeout(resolve,1100));
+          const body = await mainWindow.webContents.executeJavaScript("document.body.innerText");
+          if (!body.includes("Local guest") || !body.includes("Desktop OAuth requires a configured public client ID")) throw Error("Guest account settings missing");
+          await mainWindow.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+          await new Promise(resolve=>setTimeout(resolve,200));
+          console.log("SMOKE ACCOUNT guest verified");
+        }
         if (process.env.ANYWAY_SMOKE_EMBEDDED === "1") {
           const result = await mainWindow.webContents.executeJavaScript(`(async () => {
             const downloaded = await window.anyway.ai.installEmbedded();
