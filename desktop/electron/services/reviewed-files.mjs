@@ -121,3 +121,21 @@ export async function applyReviewedChanges(root, changes) {
     await Promise.allSettled(pending.map(({ handle }) => handle.close()));
   }
 }
+
+/** Manual save is based on the last saved buffer, not the current disk bytes.
+ * Reuse reviewed-file checks to prevent stale edits and out-of-workspace writes.
+ */
+export async function saveEditorFile(root, file, content, savedContent, isCurrent = () => true) {
+  if (typeof savedContent !== "string" || typeof content !== "string")
+    throw new Error("A saved baseline is required.");
+  const conflict = () => new Error("The file changed on disk or is missing. Your edits are still in the editor. Use Save As to keep a copy.");
+  let before;
+  try { before = await captureReviewFile(root, file); }
+  catch { throw conflict(); }
+  if (!isCurrent() || before.content !== savedContent) throw conflict();
+  const result = await applyReviewedChanges(root, [{ path: file, content, expected: before }]);
+  if (result.failure || result.written.length !== 1) {
+    throw new Error((result.failure || "Save could not be verified.") + " Your edits remain in the editor. Use Save As to keep a copy.");
+  }
+  return { mtimeMs: result.written[0].after.mtimeMs };
+}

@@ -170,7 +170,7 @@ export type AnywayApi = {
     list: (dir: string) => Promise<Entry[]>;
     listAll: () => Promise<string[]>;
     read: (filePath: string) => Promise<FileRead>;
-    write: (filePath: string, content: string) => Promise<{ mtimeMs: number }>;
+    write: (filePath: string, content: string, savedContent: string) => Promise<{ mtimeMs: number }>;
     applyReviewed: (changes: ReviewedChange[]) => Promise<{
       written: { path: string; after: ReviewSnapshot }[];
       failure: string | null;

@@ -4,7 +4,7 @@ import path from "node:path";
 import { dialog } from "electron";
 import { literalMatcher, searchLine } from "./search-matches.mjs";
 import { readWorkspaceText } from "./workspace-text-read.mjs";
-import { captureReviewFile, sameReviewFile, applyReviewedChanges } from "./reviewed-files.mjs";
+import { captureReviewFile, sameReviewFile, applyReviewedChanges, saveEditorFile } from "./reviewed-files.mjs";
 
 const IGNORED = new Set([
   "node_modules",
@@ -130,24 +130,21 @@ export async function listAll() {
 }
 
 export async function readFile(filePath) {
+  const workspace = navigationWorkspace;
   const target = assertInside(filePath);
-  const stat = await fs.stat(target);
-  if (!stat.isFile()) throw new Error("That is not a file.");
-  if (stat.size > MAX_READ) throw new Error("File is larger than 2 MB and cannot be opened.");
-  const buffer = await fs.readFile(target);
-  if (buffer.includes(0)) throw new Error("Binary files cannot be opened in the editor.");
-  return { content: buffer.toString("utf8"), mtimeMs: stat.mtimeMs };
+  const file = await captureReviewFile(workspace.root, target);
+  if (workspace !== navigationWorkspace) throw new Error("The workspace changed. Try again.");
+  return { content: file.content, mtimeMs: file.mtimeMs };
 }
 
 export const reviewSnapshot = (filePath) => captureReviewFile(activeRoot, filePath);
 export const applyReviewed = (changes) => applyReviewedChanges(activeRoot, changes);
 export { sameReviewFile };
 
-export async function writeFile(filePath, content) {
+export async function writeFile(filePath, content, savedContent) {
+  const workspace = navigationWorkspace;
   const target = assertInside(filePath);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, String(content), "utf8");
-  return { mtimeMs: Date.now() };
+  return saveEditorFile(workspace.root, target, content, savedContent, () => workspace === navigationWorkspace);
 }
 
 export async function createEntry(parent, name, type) {
