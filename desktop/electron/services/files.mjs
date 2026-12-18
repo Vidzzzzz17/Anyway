@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { dialog } from "electron";
+import { createWorkspaceEntry } from "./workspace-entry.mjs";
 import { literalMatcher, searchLine } from "./search-matches.mjs";
 import { readWorkspaceText } from "./workspace-text-read.mjs";
 import { captureReviewFile, sameReviewFile, applyReviewedChanges, saveEditorFile } from "./reviewed-files.mjs";
@@ -148,14 +149,8 @@ export async function writeFile(filePath, content, savedContent) {
 }
 
 export async function createEntry(parent, name, type) {
-  const clean = String(name ?? "").trim();
-  if (!clean || clean.includes("/") || clean.includes("\\") || clean === "." || clean === "..")
-    throw new Error("Enter a valid name without slashes.");
-  const target = assertInside(path.join(parent, clean));
-  if (fsSync.existsSync(target)) throw new Error("An entry with that name already exists.");
-  if (type === "dir") await fs.mkdir(target);
-  else await fs.writeFile(target, "", "utf8");
-  return { path: target, type };
+  const workspace = navigationWorkspace;
+  return createWorkspaceEntry(workspace?.root, parent, name, type, () => workspace === navigationWorkspace);
 }
 
 export async function saveAs(win, suggestedName, content) {
