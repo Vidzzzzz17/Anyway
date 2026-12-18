@@ -51,6 +51,7 @@ jobs:
           $env:ANYWAY_SMOKE_FOLDER = $fixture
           Set-Content -LiteralPath (Join-Path $fixture 'save-fixture.txt') -Value 'original editor text'
           $env:ANYWAY_SMOKE_EDITOR_SAVE = '1'
+          $env:ANYWAY_SMOKE_UNSAVED_REVIEW = '1'
           $env:ANYWAY_SMOKE_BRANCH = '1'
           $env:ANYWAY_SMOKE = '1'
           $env:ANYWAY_SMOKE_EMBEDDED = '1'
@@ -62,6 +63,7 @@ jobs:
           if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE EMBEDDED .*"ok":true')) { throw 'Real local inference result missing' }
           if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE BRANCH .*"unchanged":true')) { throw 'Installed branch test missing' }
           if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE EDITOR SAVE .*"staleProtected":true')) { throw 'Installed stale save test missing' }
+          if (-not (Select-String -LiteralPath (Join-Path $profile 'stdout.log') -Pattern 'SMOKE UNSAVED REVIEW .*"diskUnchanged":true')) { throw 'Installed unsaved review smoke missing' }
           if ((git -C $fixture branch --show-current) -ne 'work' -or (git -C $fixture rev-parse feature/installed-editor) -ne (git -C $fixture rev-parse HEAD)) { throw 'Incorrect branch' }
           if ((Get-Content (Join-Path $fixture 'sample.txt')) -ne 'keep working' -or (git -C $fixture show :sample.txt) -ne 'keep staged') { throw 'Fixture bytes changed' }
           $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

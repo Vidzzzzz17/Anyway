@@ -370,6 +370,47 @@ app.whenReady().then(async () => {
           console.log("SMOKE EDITOR SAVE " + JSON.stringify({normal:true, staleProtected:true}));
         }
 
+        if (process.env.ANYWAY_SMOKE_UNSAVED_REVIEW === "1") {
+          const target = path.join(path.resolve(process.env.ANYWAY_SMOKE_FOLDER), "sample.txt");
+          const before = fs.readFileSync(target, "utf8");
+          const marker = "unsaved-review-ci-marker";
+          const opened = await mainWindow.webContents.executeJavaScript(`(() => {
+            const row = [...document.querySelectorAll('.tree-row')].find(row => row.querySelector('.tree-label')?.textContent === "sample.txt");
+            if (!row) return false;
+            row.click(); return true;
+          })()`);
+          if (!opened) throw new Error("Unsaved review fixture not in explorer");
+          await new Promise(resolve => setTimeout(resolve, 700));
+          const focused = await mainWindow.webContents.executeJavaScript(`(() => {
+            const editor = document.querySelector('.editor-host .cm-content');
+            if (!editor) return false;
+            editor.focus(); return true;
+          })()`);
+          if (!focused) throw new Error("Editor fixture not open");
+          await mainWindow.webContents.insertText(marker);
+          await new Promise(resolve => setTimeout(resolve, 400));
+          await mainWindow.webContents.executeJavaScript(`[...document.querySelectorAll('.menu-trigger')].find(el => el.textContent === 'File')?.click()`);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const reviewed = await mainWindow.webContents.executeJavaScript(`(() => {
+            const entry = [...document.querySelectorAll('.menu-item')].find(el => el.textContent === 'Review Unsaved Changes');
+            if (!entry || entry.disabled) return false;
+            entry.click(); return true;
+          })()`);
+          if (!reviewed) throw new Error("Unsaved review command unavailable");
+          await new Promise(resolve => setTimeout(resolve, 500));
+          const review = await mainWindow.webContents.executeJavaScript(`(() => ({
+            hasSnapshot: document.querySelector('.diff-title')?.textContent.includes('Unsaved snapshot vs last saved buffer'),
+            hasMarker: [...document.querySelectorAll('.diff-line.is-added')].some(el => el.textContent.includes('unsaved-review-ci-marker')),
+            noStage: ![...document.querySelectorAll('.diff-actions button')].some(el => el.textContent.includes('Stage')),
+          }))()`);
+          if (!review.hasSnapshot || !review.hasMarker || !review.noStage || fs.readFileSync(target, "utf8") !== before) throw new Error("Unsaved review snapshot invalid or disk changed");
+          await mainWindow.webContents.executeJavaScript(`[...document.querySelectorAll('.diff-actions button')].find(el => el.textContent === 'Back to editor')?.click()`);
+          await new Promise(resolve => setTimeout(resolve, 300));
+          const bufferRetained = await mainWindow.webContents.executeJavaScript(`document.querySelector('.editor-host .cm-content')?.textContent.includes('unsaved-review-ci-marker')`);
+          if (!bufferRetained) throw new Error("Unsaved buffer lost on return");
+          console.log("SMOKE UNSAVED REVIEW " + JSON.stringify({ ...review, bufferRetained:true, diskUnchanged:true }));
+        }
+
         if (process.env.ANYWAY_SMOKE_NAVIGATION === "1") {
           const { smokeSymbols } = await import("./services/symbol-navigation-smoke.mjs");
           await smokeSymbols(mainWindow.webContents);
