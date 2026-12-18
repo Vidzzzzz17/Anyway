@@ -80,11 +80,11 @@ public class WidgetSmoke extends Instrumentation {
                 android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
                 if(root!=null){
                     var matches=root.findAccessibilityNodeInfosByText("Discard");
-                    for(var node:matches)if("Discard".contentEquals(node.getText())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){discarded=true;break;}
+                    for(var node:matches)if(node.getText()!=null&&"Discard".equalsIgnoreCase(node.getText().toString())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){discarded=true;break;}
                 }
                 if(discarded)break; SystemClock.sleep(200);
             }
-            if(!discarded)throw new AssertionError("Widget action did not prompt before discard");
+            if(!discarded)throw new AssertionError("Widget action did not prompt before discard: action="+activity.getIntent().getAction()+" active="+getUiAutomation().getRootInActiveWindow());
             SystemClock.sleep(500);
             AtomicReference<Boolean> ok=new AtomicReference<>(false);
             runOnMainSync(()->{
