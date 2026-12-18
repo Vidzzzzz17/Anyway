@@ -1,13 +1,14 @@
 name: Anyway Android scratch preview
 on:
   push:
-    branches: [feature/android-local-ai-bridge]
+    branches: [feature/android-local-ai-real-model]
 permissions:
   contents: read
+  actions: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -24,8 +25,34 @@ jobs:
         run: |
           gradle --no-daemon app:assembleDebug app:assembleDebugAndroidTest runtimefixture:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.1.apk"
+      - name: Build or download exact verified Local Model runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          mkdir -p "$RUNNER_TEMP/core"
+          if gh run download 50395406605 --repo vidit5791/Ether-1 -n verified-local-model-apk -D "$RUNNER_TEMP/core"; then
+            candidate="$(find "$RUNNER_TEMP/core" -type f -name '*.apk' -print -quit)"
+            test -n "$candidate"
+            echo "a094a429ba54f4ab504ce40efc97a9376c51a18f5c0c3435dac1ccc149212b68  $candidate" | sha256sum -c
+            cp "$candidate" "$RUNNER_TEMP/localmodel.apk"
+          else
+            git clone https://github.com/vidit5791/Ether-1.git "$RUNNER_TEMP/core-source"
+            git -C "$RUNNER_TEMP/core-source" checkout --detach 2f847c7dfb1e37d18e1ab0156cc0a12bb8ca1a97
+            test "$(git -C "$RUNNER_TEMP/core-source" rev-parse HEAD)" = 2f847c7dfb1e37d18e1ab0156cc0a12bb8ca1a97
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            sdkmanager 'ndk;27.2.12479018'
+            bash "$RUNNER_TEMP/core-source/android-localmodel/build-native.sh"
+            (cd "$RUNNER_TEMP/core-source/android-localmodel" && gradle --no-daemon assembleDebug)
+            cp "$RUNNER_TEMP/core-source/android-localmodel/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/localmodel.apk"
+          fi
+          curl -fL --retry 3 --max-time 600 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/6dd44a1/qwen2.5-0.5b-instruct-q4_0.gguf' -o "$RUNNER_TEMP/qwen.gguf"
+          echo "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed  $RUNNER_TEMP/qwen.gguf" | sha256sum -c
       - name: Verify installed editor and widget
-        run: bash android/verify-android.sh "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.1.apk" android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk android/runtimefixture/build/outputs/apk/debug/runtimefixture-debug.apk
+        run: bash android/verify-android.sh "$RUNNER_TEMP/Anyway-Scratch-Android-0.1.1.apk" android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk android/runtimefixture/build/outputs/apk/debug/runtimefixture-debug.apk "$RUNNER_TEMP/localmodel.apk" "$RUNNER_TEMP/qwen.gguf"
       - name: Verify exact artifact digest
         working-directory: ${{ runner.temp }}
         run: |
@@ -57,4 +84,4 @@ jobs:
           cd tested
           sha256sum -c SHA256SUMS.txt
           test "$(cat SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
-          gh release create "android-scratch-preview-${GITHUB_SHA:0:7}" Anyway-Scratch-Android-0.1.1.apk SHA256SUMS.txt SOURCE-COMMIT.txt --draft --prerelease --target "$GITHUB_SHA" --title "Anyway Scratch Android owner preview" --notes "Debug-signed test-only APK, no production signature. Offline scratch editor and widget with optional separate local-model app bridge. Bridge tested with simulated fixture only; no runtime weights or real inference proven in this APK. Exact commit $GITHUB_SHA."
+          gh release create "android-scratch-preview-${GITHUB_SHA:0:7}" Anyway-Scratch-Android-0.1.1.apk SHA256SUMS.txt SOURCE-COMMIT.txt --draft --prerelease --target "$GITHUB_SHA" --title "Anyway Scratch Android owner preview" --notes "Debug-signed test-only APK, no production signature. Offline scratch editor and widget with optional separate local-model app bridge. Android emulator tested actual separate pinned Qwen runtime and review/return. Runtime APK and weights are separate; no Ollama. Exact commit $GITHUB_SHA."
