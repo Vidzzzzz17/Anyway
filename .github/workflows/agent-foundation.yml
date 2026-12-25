@@ -1,0 +1,41 @@
+name: Anyway agent foundation
+
+on:
+  push:
+    branches: [feat/unified-ai-engineering-platform]
+    paths:
+      - 'desktop/**'
+      - 'docs/PRODUCT_VISION.md'
+      - '.github/workflows/agent-foundation.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'docs/PRODUCT_VISION.md'
+      - '.github/workflows/agent-foundation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  agent-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install desktop dependencies
+        run: npm ci
+        working-directory: desktop
+      - name: Test durable agent sessions
+        run: npm run test:agent-sessions
+        working-directory: desktop
+      - name: Type-check desktop application
+        run: npm run typecheck
+        working-directory: desktop
+      - name: Build desktop renderer
+        run: npm run build
+        working-directory: desktop

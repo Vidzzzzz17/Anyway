@@ -12,6 +12,7 @@ import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
+import { createAgentSessionStore } from "./services/agent-sessions.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -73,7 +74,8 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win) {
+function registerIpc(win, agentSessions) {
+  const activeAgents = new Map();
   const send = (channel, payload) => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
   };
@@ -205,11 +207,50 @@ function registerIpc(win) {
   handle("debug:stop", (event) => debuggerSession.stop(event.sender.id));
 
   handle("ai:propose", (payload) => ai.propose(payload));
-  handle("ai:agent", (payload, event) =>
-    ai.agentPropose(payload, (step) => {
-      if (!event.sender.isDestroyed()) event.sender.send("ai:progress", step);
-    }),
-  );
+  handle("ai:agent", async (payload, event) => {
+    const owner = event.sender.id;
+    if (activeAgents.has(owner)) throw new Error("Anyway is already working on a task in this window.");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    activeAgents.set(owner, controller);
+    event.sender.once("destroyed", cancel);
+    let session = null;
+    try {
+      if (payload?.focused === undefined) {
+        session = await agentSessions.create({
+          request: payload?.request,
+          mode: payload?.mode,
+          project: files.getRoot() ?? "",
+          provider: payload?.provider,
+          model: payload?.model,
+        });
+        event.sender.send("ai:progress", { kind: "note", label: "Task session created", sessionId: session.id });
+      }
+      const result = await ai.agentPropose(payload, async (step) => {
+        if (session) await agentSessions.checkpoint(session.id, step);
+        if (!event.sender.isDestroyed()) event.sender.send("ai:progress", { ...step, sessionId: session?.id ?? null });
+      }, controller.signal);
+      if (session) {
+        await agentSessions.finish(session.id, result);
+        result.sessionId = session.id;
+      }
+      return result;
+    } catch (error) {
+      if (session) await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
+      throw error;
+    } finally {
+      event.sender.off("destroyed", cancel);
+      if (activeAgents.get(owner) === controller) activeAgents.delete(owner);
+    }
+  });
+  handle("ai:cancel", (event) => {
+    const controller = activeAgents.get(event.sender.id);
+    if (!controller) return { cancelled: false };
+    controller.abort();
+    return { cancelled: true };
+  });
+  handle("ai:sessions:list", (limit) => agentSessions.list(limit));
+  handle("ai:sessions:get", (id) => agentSessions.get(String(id ?? "")));
   handle("ai:test", (payload) => ai.test(payload));
   let completion = null;
   handle("ai:complete", async (payload, event) => {
@@ -259,8 +300,10 @@ app.whenReady().then(async () => {
   if (isSmoke && process.env.ANYWAY_SMOKE_THEME) {
     settings.setPreference({ theme: process.env.ANYWAY_SMOKE_THEME });
   }
+  const agentSessions = createAgentSessionStore(app.getPath("userData"));
+  await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow);
+  registerIpc(mainWindow, agentSessions);
 
   mainWindow.once("ready-to-show", () => {
     if (!isSmoke) mainWindow.show();

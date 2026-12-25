@@ -24,11 +24,29 @@ export type ReviewSnapshot = FileRead & { ctimeMs: number; dev: number; ino: num
 export type ReviewedFile = ProposedFile & { before: ReviewSnapshot };
 export type ReviewedChange = { path: string; content: string; expected: ReviewSnapshot };
 
+export type AgentSession = {
+  id: string;
+  request: string;
+  mode: "Agent" | "Plan";
+  project: string;
+  provider: AiProvider;
+  model: string;
+  status: "running" | "completed" | "failed" | "cancelled";
+  permissionScopes: string[];
+  policy: string;
+  createdAt: string;
+  updatedAt: string;
+  events: { at: string; kind: string; label: string }[];
+  result: { summary: string; changedFiles: number; plan: string[] } | null;
+  error: string | null;
+};
+
 export type Proposal = {
   summary: string;
   plan: string[];
   files: ProposedFile[];
   model: string;
+  sessionId?: string;
 };
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
@@ -227,7 +245,12 @@ export type AnywayApi = {
       model: string;
       focused?: FocusedEdit;
     }) => Promise<ReviewedProposal>;
-    onProgress: (callback: (step: AgentStep) => void) => Unsubscribe;
+    cancel: () => Promise<{ cancelled: boolean }>;
+    sessions: {
+      list: (limit?: number) => Promise<AgentSession[]>;
+      get: (id: string) => Promise<AgentSession | null>;
+    };
+    onProgress: (callback: (step: AgentStep & { sessionId?: string | null }) => void) => Unsubscribe;
     complete: (payload: { requestId: string; prefix: string; suffix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;
     cancelCompletion: (requestId: string) => Promise<void>;
     test: (payload: {

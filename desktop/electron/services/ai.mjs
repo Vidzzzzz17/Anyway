@@ -7,6 +7,7 @@ import * as files from "./files.mjs";
 import { focusedEdit, focusedEditResponseSchema } from "./focused-edit.mjs";
 import { prepareAgentChanges } from "./agent-changes.mjs";
 import { sanitizeTabCompletion } from "./tab-completion.mjs";
+import { assertAgentPermission } from "./agent-permissions.mjs";
 
 const GATEWAY_MODEL = "openai/gpt-5.3-codex";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
@@ -543,15 +544,15 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
   return result?.message?.content;
 }
 
-export async function agentPropose(payload, onStep = () => {}) {
+export async function agentPropose(payload, onStep = () => {}, cancellationSignal) {
   if (payload?.focused !== undefined) {
     const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
     const model = z.string().min(1).max(256).parse(payload.model);
-    onStep({ kind: "note", label: "Focused edit · one model request" });
+    await onStep({ kind: "note", label: "Focused edit · one model request" });
     return focusedEdit({ ...payload, model }, {
       snapshot: files.reviewSnapshot,
       sameFile: files.sameReviewFile,
-      complete: (system, prompt) => chatStep(provider, model, system, prompt, true),
+      complete: (system, prompt) => chatStep(provider, model, system, prompt, true, cancellationSignal),
     });
   }
   const input = inputSchema.parse(payload);
@@ -577,11 +578,14 @@ export async function agentPropose(payload, onStep = () => {}) {
   const used = new Set();
   const readNames = new Set();
   const researchLimits = { read: 4, search: 2, list: 1 };
-  const deadline = AbortSignal.timeout(105_000);
+  assertAgentPermission("workspace.read");
+  const timeout = AbortSignal.timeout(105_000);
+  const deadline = cancellationSignal ? AbortSignal.any([timeout, cancellationSignal]) : timeout;
   const seenFailures = [];
   try {
     // Reserve a final turn even when research consumed all its allotted requests.
     for (let turn = 0; turn < 5; turn++) {
+      deadline.throwIfAborted();
       ensureWorkspace();
       const finalOnly = turn === 4 || seenFailures.length >= 2;
       const visible = new Map();
@@ -605,6 +609,7 @@ export async function agentPropose(payload, onStep = () => {}) {
         continue;
       }
       ensureWorkspace();
+      deadline.throwIfAborted();
       if (step.action === "final") {
         if (input.mode === "Plan" || !root && !visible.size) {
           const answer = proposalSchema.parse({ summary: step.summary, plan: step.plan, files: [] });
@@ -662,14 +667,14 @@ export async function agentPropose(payload, onStep = () => {}) {
           collected.set(file.name, file.content);
           baselines.set(file.name, file.snapshot);
           readNames.add(file.name);
-          onStep({ kind: "read", label: `Reading ${file.relative}` });
+          await onStep({ kind: "read", label: `Reading ${file.relative}` });
           addObservation(observations, `FILE ${file.relative} (source in files)`);
         } catch (error) {
           if (String(error?.message).startsWith("A proposal file changed")) throw error;
           addObservation(observations, `ERROR reading ${target}: ${String(error?.message ?? error)}`);
         }
       } else if (step.action === "search") {
-        onStep({ kind: "search", label: `Searching for “${target}”` });
+        await onStep({ kind: "search", label: `Searching for “${target}”` });
         try {
           const hits = (await files.search(target)).slice(0, 12);
           addObservation(observations, hits.length
@@ -677,7 +682,7 @@ export async function agentPropose(payload, onStep = () => {}) {
             : `No matches for ${target}.`);
         } catch { addObservation(observations, "Search could not be completed."); }
       } else {
-        onStep({ kind: "list", label: `Listing ${target || "the project root"}` });
+        await onStep({ kind: "list", label: `Listing ${target || "the project root"}` });
         try {
           const entries = await files.listForAgent(target);
           addObservation(observations, `ENTRIES in ${target || "."}\n${entries.join("\n")}`);
@@ -686,7 +691,8 @@ export async function agentPropose(payload, onStep = () => {}) {
     }
     throw new Error("The agent spent its research budget without proposing a change.");
   } catch (error) {
-    if (deadline.aborted) throw new Error("The agent took too long. No files were changed.");
+    if (cancellationSignal?.aborted) throw new Error("Task cancelled. No files were changed.");
+    if (timeout.aborted) throw new Error("The agent took too long. No files were changed.");
     throw new Error(describeError(error, provider));
   }
 }

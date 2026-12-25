@@ -69,6 +69,11 @@ contextBridge.exposeInMainWorld("anyway", {
   ai: {
     propose: (payload) => invoke("ai:propose", payload),
     agent: (payload) => invoke("ai:agent", payload),
+    cancel: () => invoke("ai:cancel"),
+    sessions: {
+      list: (limit = 30) => invoke("ai:sessions:list", limit),
+      get: (id) => invoke("ai:sessions:get", id),
+    },
     test: (payload) => invoke("ai:test", payload),
     complete: (payload) => invoke("ai:complete", payload),
     cancelCompletion: (requestId) => invoke("ai:cancelCompletion", requestId),

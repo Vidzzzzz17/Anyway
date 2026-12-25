@@ -200,6 +200,13 @@ export default function App() {
 
   useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
 
+  const cancelAgent = useCallback(() => {
+    agentRequestId.current++;
+    void api.ai.cancel();
+    setAgentPhase("idle");
+    setAgentError("Task cancelled. No files were changed.");
+  }, []);
+
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 4200);
@@ -946,6 +953,10 @@ export default function App() {
     }
   }, [agentMode, agentRequest, extraContext]);
 
+  const resumeAgentTask = useCallback((request: string) => {
+    void submitAgent(request);
+  }, [submitAgent]);
+
   const ensureNoUnsavedEdits = (changes: ReviewedChange[]) => {
     const dirty = tabsRef.current.find((tab) =>
       tab.content !== tab.saved && changes.some((change) => api.platform === "win32" ? change.path.toLowerCase() === tab.path.toLowerCase() : change.path === tab.path),
@@ -1570,6 +1581,8 @@ export default function App() {
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
               onSubmit={() => void submitAgent()}
+              onCancel={cancelAgent}
+              onResumeTask={resumeAgentTask}
               onOpenDiff={openProposalDiff}
               onAccept={() => void acceptProposal()}
               onDiscard={discardProposal}
