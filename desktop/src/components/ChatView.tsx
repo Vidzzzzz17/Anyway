@@ -58,6 +58,7 @@ type Props = {
   onOpenEditor: () => void;
   previewStatus: "stopped" | "starting" | "running" | "stopping" | "error";
   onOpenPreview: () => void;
+  onStartBuild: () => void;
   onSubmit: () => void;
   onCancel: () => void;
   onResumeTask: (request: string) => void;
@@ -180,7 +181,7 @@ export function ChatView(props: Props) {
           </div>
           {props.rootName ? (
             <button type="button" className="chip-button" onClick={props.onOpenPreview}>
-              <Monitor size={12} /> {props.previewStatus === "running" ? "Preview" : "Build"}
+              <Monitor size={12} /> Preview
             </button>
           ) : null}
           {props.hasEditor ? (
@@ -467,6 +468,7 @@ export function ChatView(props: Props) {
 
         {empty ? (
           <div className="composer-below">
+            {props.rootName ? <button type="button" className="plan-chip" onClick={props.onStartBuild}>Build an app</button> : null}
             <button type="button" className="plan-chip" onClick={planIdea}>
               Plan an idea <kbd>Shift+Tab</kbd>
             </button>
