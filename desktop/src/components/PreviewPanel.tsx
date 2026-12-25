@@ -16,7 +16,7 @@ type GuestEvent = Event & {
   url?: string;
 };
 
-type SelectedElement = {
+export type SelectedElement = {
   tag: string;
   selector: string;
   text: string;
