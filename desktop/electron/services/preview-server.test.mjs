@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -44,6 +44,7 @@ test("starts a local dev server with loopback-only host and bounded output", asy
     assert.equal(options.env.HOSTNAME, "127.0.0.1");
     assert.equal(options.shell, false);
     child.stdout.write("ready\n");
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(manager.snapshot().output.at(-1).text, "ready");
     await manager.stop();
     assert.equal(manager.snapshot().status, "stopped");
