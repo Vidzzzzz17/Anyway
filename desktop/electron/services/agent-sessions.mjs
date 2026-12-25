@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { DEFAULT_AGENT_GRANTS } from "./agent-permissions.mjs";
 
 const MAX_SESSIONS = 100;
 const MAX_EVENTS = 80;
@@ -45,6 +46,8 @@ export function createAgentSessionStore(directory) {
         provider: cleanText(input.provider, 40),
         model: cleanText(input.model, 256),
         status: "running",
+        permissionScopes: [...DEFAULT_AGENT_GRANTS],
+        policy: "review-first-v1",
         createdAt: now,
         updatedAt: now,
         events: [{ at: now, kind: "started", label: "Task started" }],
@@ -133,6 +136,8 @@ export function createAgentSessionStore(directory) {
         provider: item.provider,
         model: item.model,
         status: item.status,
+        permissionScopes: item.permissionScopes ?? [...DEFAULT_AGENT_GRANTS],
+        policy: item.policy ?? "review-first-v1",
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         result: item.result,
