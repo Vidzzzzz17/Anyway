@@ -47,11 +47,15 @@ All new features must preserve and extend the existing Anyway UI/UX. Keep the cu
 ## Delivery roadmap
 
 ### Phase 1 — Unified agent foundation
-- [ ] Introduce a typed task/session model shared by chat, plan, and execution.
-- [ ] Add task checkpoints, cancellation, retry, and resume.
+- [x] Introduce a typed task/session model for Agent and Plan runs.
+- [x] Persist local task history, bounded progress checkpoints, outcomes, and errors.
+- [x] Support user cancellation through the Electron main process and propagate abort signals through the agent research loop.
+- [x] Expose local session list/get APIs for the upcoming task-history surface.
+- [ ] Add resumable checkpoints that can safely rehydrate context after an app restart.
 - [ ] Add explicit permission scopes for file writes, terminal commands, network access, and Git operations.
-- [ ] Persist task history and execution artifacts per local project.
-- [ ] Add a verification summary to every proposed change.
+- [ ] Add a verification summary with observed test evidence to every proposed change.
+
+**Current safety boundary:** the agent can inspect/search the workspace and prepare a reviewable proposal. It does not write files or execute shell commands autonomously. Applying edits remains an explicit user action; command execution remains user-initiated until scoped approvals and an auditable execution sandbox are implemented.
 
 ### Phase 2 — Build and preview loop
 - [ ] Add a dedicated Build workflow for new apps and major features.
