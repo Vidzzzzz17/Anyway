@@ -3154,3 +3154,63 @@ button.status-item:hover {
 .palette-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
 .palette-jump { display: inline-flex; align-items: center; gap: 5px; }
 .palette-jump:disabled { opacity: .5; }
+
+
+/* Task history extends the existing chat menu without changing the app shell. */
+.task-history-anchor {
+  position: relative;
+}
+
+.task-history-menu {
+  top: calc(100% + 8px);
+  bottom: auto;
+  width: min(360px, calc(100vw - 32px));
+  max-height: 420px;
+}
+
+.task-history-heading {
+  padding: 7px 9px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-bright);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-history-empty {
+  padding: 14px 9px;
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.task-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.task-history-row:last-child {
+  border-bottom: 0;
+}
+
+.task-history-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.task-history-request {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-history-meta {
+  color: var(--text-faint);
+  font-size: 10px;
+  text-transform: capitalize;
+}
