@@ -543,7 +543,7 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
   return result?.message?.content;
 }
 
-export async function agentPropose(payload, onStep = () => {}) {
+export async function agentPropose(payload, onStep = () => {}, cancellationSignal) {
   if (payload?.focused !== undefined) {
     const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
     const model = z.string().min(1).max(256).parse(payload.model);
@@ -551,7 +551,7 @@ export async function agentPropose(payload, onStep = () => {}) {
     return focusedEdit({ ...payload, model }, {
       snapshot: files.reviewSnapshot,
       sameFile: files.sameReviewFile,
-      complete: (system, prompt) => chatStep(provider, model, system, prompt, true),
+      complete: (system, prompt) => chatStep(provider, model, system, prompt, true, cancellationSignal),
     });
   }
   const input = inputSchema.parse(payload);
@@ -577,11 +577,13 @@ export async function agentPropose(payload, onStep = () => {}) {
   const used = new Set();
   const readNames = new Set();
   const researchLimits = { read: 4, search: 2, list: 1 };
-  const deadline = AbortSignal.timeout(105_000);
+  const timeout = AbortSignal.timeout(105_000);
+  const deadline = cancellationSignal ? AbortSignal.any([timeout, cancellationSignal]) : timeout;
   const seenFailures = [];
   try {
     // Reserve a final turn even when research consumed all its allotted requests.
     for (let turn = 0; turn < 5; turn++) {
+      deadline.throwIfAborted();
       ensureWorkspace();
       const finalOnly = turn === 4 || seenFailures.length >= 2;
       const visible = new Map();
@@ -605,6 +607,7 @@ export async function agentPropose(payload, onStep = () => {}) {
         continue;
       }
       ensureWorkspace();
+      deadline.throwIfAborted();
       if (step.action === "final") {
         if (input.mode === "Plan" || !root && !visible.size) {
           const answer = proposalSchema.parse({ summary: step.summary, plan: step.plan, files: [] });
@@ -686,7 +689,8 @@ export async function agentPropose(payload, onStep = () => {}) {
     }
     throw new Error("The agent spent its research budget without proposing a change.");
   } catch (error) {
-    if (deadline.aborted) throw new Error("The agent took too long. No files were changed.");
+    if (cancellationSignal?.aborted) throw new Error("Task cancelled. No files were changed.");
+    if (timeout.aborted) throw new Error("The agent took too long. No files were changed.");
     throw new Error(describeError(error, provider));
   }
 }
