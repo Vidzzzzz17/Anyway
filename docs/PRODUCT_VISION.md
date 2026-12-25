@@ -10,6 +10,10 @@ Anyway turns a software idea into a shipped, maintainable codebase in one contin
 
 These are not separate products or disconnected modes. They share one project context, one task history, one agent runtime, and one review system.
 
+## Product UI and UX commitment
+
+All new features must preserve and extend the existing Anyway UI/UX. Keep the current application shell, navigation, editor, visual tokens, typography, spacing, icon language, and light/dark themes. The conversational experience may take inspiration from ChatGPT's clarity and composer-first interaction, but must remain unmistakably Anyway rather than copying another product. Apply a restrained anti-slop standard: functional UI, precise copy, quiet surfaces, purposeful whitespace, minimal decoration, and no gratuitous gradients, glows, cards, badges, or animation. New features should integrate into existing patterns and must not trigger unrelated redesigns. The detailed, mandatory implementation and review checklist lives in [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md).
+
 ## Core experience
 
 1. **Start with an outcome.** The user describes what they want, imports an existing repository, or opens a local folder.
