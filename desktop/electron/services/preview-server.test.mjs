@@ -8,9 +8,11 @@ import test from "node:test";
 import { PreviewServerManager, resolvePreviewCommand } from "./preview-server.mjs";
 
 test("uses only a package manager dev script and fixed arguments", () => {
-  const pkg = { scripts: { dev: "vite --host 0.0.0.0" } };
-  assert.deepEqual(resolvePreviewCommand(pkg), { command: "npm", args: ["run", "dev"] });
-  assert.deepEqual(resolvePreviewCommand(pkg, "pnpm"), { command: "pnpm", args: ["run", "dev"] });
+  const pkg = { scripts: { dev: "vite" }, devDependencies: { vite: "^8.0.0" } };
+  assert.deepEqual(resolvePreviewCommand(pkg, "npm", 43123), { command: "npm", args: ["run", "dev", "--", "--host", "127.0.0.1", "--port", "43123"] });
+  assert.deepEqual(resolvePreviewCommand(pkg, "pnpm", 43123), { command: "pnpm", args: ["run", "dev", "--", "--host", "127.0.0.1", "--port", "43123"] });
+  assert.deepEqual(resolvePreviewCommand({ scripts: { dev: "next dev" }, dependencies: { next: "15.0.0" } }, "npm", 43123).args, ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", "43123"]);
+  assert.throws(() => resolvePreviewCommand({ scripts: { dev: "vite --host 0.0.0.0" }, devDependencies: { vite: "8" } }), /non-local host/);
   assert.throws(() => resolvePreviewCommand({ scripts: {} }), /does not define a dev script/);
   assert.throws(() => resolvePreviewCommand(pkg, "custom"), /Unsupported package manager/);
 });
@@ -24,7 +26,7 @@ test("starts a local dev server with loopback-only host and bounded output", asy
   child.pid = 999999;
   child.kill = () => child.emit("exit", 0, "SIGTERM");
   try {
-    await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { dev: "vite" }, devDependencies: { vite: "8.0.0" } }));
     const manager = new PreviewServerManager({
       getRoot: () => root,
       spawn: (command, args, nextOptions) => { options = { command, args, ...nextOptions }; return child; },
@@ -37,7 +39,7 @@ test("starts a local dev server with loopback-only host and bounded output", asy
     assert.equal(state.status, "running");
     assert.equal(state.url, "http://127.0.0.1:43123");
     assert.equal(options.command, "npm");
-    assert.deepEqual(options.args, ["run", "dev"]);
+    assert.deepEqual(options.args, ["run", "dev", "--", "--host", "127.0.0.1", "--port", "43123"]);
     assert.equal(options.env.HOST, "127.0.0.1");
     assert.equal(options.env.HOSTNAME, "127.0.0.1");
     assert.equal(options.shell, false);
