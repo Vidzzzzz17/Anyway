@@ -32,6 +32,8 @@ export type AgentSession = {
   provider: AiProvider;
   model: string;
   status: "running" | "completed" | "failed" | "cancelled";
+  permissionScopes: string[];
+  policy: string;
   createdAt: string;
   updatedAt: string;
   events: { at: string; kind: string; label: string }[];
