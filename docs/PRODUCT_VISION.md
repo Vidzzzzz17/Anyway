@@ -52,10 +52,10 @@ All new features must preserve and extend the existing Anyway UI/UX. Keep the cu
 - [x] Support user cancellation through the Electron main process and propagate abort signals through the agent research loop.
 - [x] Expose local session list/get APIs for the upcoming task-history surface.
 - [ ] Add resumable checkpoints that can safely rehydrate context after an app restart.
-- [ ] Add explicit permission scopes for file writes, terminal commands, network access, and Git operations.
+- [x] Define a versioned permission policy: workspace reads are allowed; workspace writes, terminal execution, network access, and Git writes require explicit approval.
 - [ ] Add a verification summary with observed test evidence to every proposed change.
 
-**Current safety boundary:** the agent can inspect/search the workspace and prepare a reviewable proposal. It does not write files or execute shell commands autonomously. Applying edits remains an explicit user action; command execution remains user-initiated until scoped approvals and an auditable execution sandbox are implemented.
+**Current safety boundary:** the agent can inspect/search the workspace and prepare a reviewable proposal. The versioned permission policy allows workspace reads only by default; writes, terminal execution, network access, and Git writes are approval-gated. The agent does not yet execute those higher-impact actions autonomously. Applying edits remains an explicit user action.
 
 ### Phase 2 — Build and preview loop
 - [ ] Add a dedicated Build workflow for new apps and major features.
