@@ -61,6 +61,12 @@ contextBridge.exposeInMainWorld("anyway", {
     stop: () => invoke("debug:stop"),
     onState: (callback) => listen("debug:state", callback),
   },
+  preview: {
+    start: () => invoke("preview:start"),
+    stop: () => invoke("preview:stop"),
+    status: () => invoke("preview:status"),
+    onEvent: (callback) => listen("preview:event", callback),
+  },
   projectTest: {
     preview: (kind = "test") => invoke("project-test:preview", kind),
     run: (approvalToken) => invoke("project-test:run", approvalToken),

@@ -58,11 +58,14 @@ All new features must preserve and extend the existing Anyway UI/UX. Keep the cu
 **Current safety boundary:** the agent can inspect/search the workspace and prepare a reviewable proposal. The versioned permission policy allows workspace reads only by default; writes, terminal execution, network access, and Git writes are approval-gated. The agent does not yet execute those higher-impact actions autonomously. Applying edits remains an explicit user action.
 
 ### Phase 2 — Build and preview loop
-- [ ] Add a dedicated Build workflow for new apps and major features.
-- [ ] Start and manage project dev servers from the desktop app.
-- [ ] Embed a live preview with reload, viewport presets, and console output.
-- [ ] Let users select an element in preview and send its context to the agent.
-- [ ] Connect visual feedback to reviewable code changes.
+- [x] Add a dedicated Build workflow entry that seeds the existing composer for a new app, plus a Build preview surface inside the workspace.
+- [x] Start, monitor, and stop a project dev server from the desktop app using its declared package-manager dev script.
+- [x] Embed the running app with reload and desktop/tablet/mobile viewport presets.
+- [x] Capture browser console messages and local dev-server output in the preview console.
+- [x] Let users select an element in preview and send its selector, text, attributes, and HTML excerpt into the next agent request.
+- [x] Route visual feedback into the existing agent proposal/review workflow; changes remain reviewable before application.
+
+**Phase 2 safety boundary:** starting a preview explicitly runs the project's own dev script. Anyway passes loopback host and port environment values, manages the child process, and opens the generated local URL in an isolated webview. It does not install packages, run build scripts, publish the app, or deploy it.
 
 ### Phase 3 — Deeper IDE intelligence
 - [ ] Expand project indexing to dependency and call graphs.

@@ -22,8 +22,10 @@ import {
   type ProjectTestLocation,
   type SymbolPosition,
   type Settings,
+  type PreviewState,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
+import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
 import { DiffView } from "./components/DiffView";
@@ -47,7 +49,7 @@ import { ChevronRight, FileText, FolderOpen, Undo2 } from "lucide-react";
 type Folder = { root: string; name: string };
 type AgentPhase = "idle" | "thinking" | "review" | "done";
 type DiffState = { kind: "proposal" | "git"; title: string; patch: string; filePath: string };
-type Surface = "chat" | "editor";
+type Surface = "chat" | "editor" | "preview";
 type AppliedChange = { path: string; before: string; after: ReviewSnapshot };
 
 function proposalDiff(file: ReviewedFile): DiffState {
@@ -99,6 +101,7 @@ export default function App() {
   const [debugFile, setDebugFile] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
+  const [previewState, setPreviewState] = useState<PreviewState>({ status: "stopped", url: null, port: null, root: null, output: [] });
   const [git, setGit] = useState<GitStatus | null>(null);
   const [commitMessage, setCommitMessage] = useState("");
   const [committing, setCommitting] = useState(false);
@@ -200,11 +203,66 @@ export default function App() {
 
   useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
 
+  useEffect(() => {
+    let current = true;
+    const unsubscribe = api.preview.onEvent((event) => {
+      if (!current) return;
+      if (event.type === "state") setPreviewState(event.state);
+      else setPreviewState((previous) => ({
+        ...previous,
+        output: [...previous.output, { stream: event.stream, text: event.text }].slice(-180),
+      }));
+    });
+    api.preview.status().then((state) => { if (current) setPreviewState(state); }).catch(() => {});
+    return () => { current = false; unsubscribe(); };
+  }, []);
+
   const cancelAgent = useCallback(() => {
     agentRequestId.current++;
     void api.ai.cancel();
     setAgentPhase("idle");
     setAgentError("Task cancelled. No files were changed.");
+  }, []);
+
+  const startPreview = useCallback(async () => {
+    setSurface("preview");
+    setPreviewState((previous) => ({ ...previous, status: "starting" }));
+    try {
+      const next = await api.preview.start();
+      setPreviewState(next);
+    } catch (error) {
+      setPreviewState((previous) => ({ ...previous, status: "error", url: null }));
+      setNotice(errorMessage(error));
+    }
+  }, []);
+
+  const stopPreview = useCallback(async () => {
+    try {
+      setPreviewState(await api.preview.stop());
+    } catch (error) {
+      setNotice(errorMessage(error));
+    }
+  }, []);
+
+  const startBuildWorkflow = useCallback(() => {
+    setSurface("chat");
+    setAgentMode("Agent");
+    setAgentRequest((previous) => previous.trim() ? previous : "Build a new application in this workspace. Requirements: ");
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
+  }, []);
+
+  const addPreviewElementContext = useCallback((element: SelectedElement) => {
+    const context = [
+      "Please update the selected element in the running app.",
+      "Element: " + element.tag,
+      "Selector: " + element.selector,
+      element.text ? "Visible text: " + element.text : "",
+      "Attributes: " + JSON.stringify(element.attributes),
+      "HTML excerpt: " + element.html,
+    ].filter(Boolean).join("\n");
+    setAgentRequest((previous) => previous.trim() ? previous.trim() + "\n\n" + context : context);
+    setSurface("chat");
+    setNotice("Selected element context added to your next request.");
   }, []);
 
   useEffect(() => {
@@ -1580,12 +1638,24 @@ export default function App() {
               onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
+              onOpenPreview={() => setSurface("preview")}
+              onStartBuild={startBuildWorkflow}
               onSubmit={() => void submitAgent()}
               onCancel={cancelAgent}
               onResumeTask={resumeAgentTask}
               onOpenDiff={openProposalDiff}
               onAccept={() => void acceptProposal()}
               onDiscard={discardProposal}
+            />
+          ) : surface === "preview" ? (
+            <PreviewPanel
+              rootName={root?.name ?? null}
+              state={previewState}
+              onStart={() => void startPreview()}
+              onStop={() => void stopPreview()}
+              onBackChat={() => setSurface("chat")}
+              onOpenEditor={() => setSurface("editor")}
+              onElementSelect={addPreviewElementContext}
             />
           ) : (
             <>

@@ -134,6 +134,17 @@ export type AppInfo = { version: string; platform: string; isPackaged: boolean }
 
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
+export type PreviewState = {
+  status: "stopped" | "starting" | "running" | "stopping" | "error";
+  url: string | null;
+  port: number | null;
+  root: string | null;
+  output: { stream: "out" | "err"; text: string }[];
+};
+export type PreviewEvent =
+  | { type: "state"; state: PreviewState }
+  | { type: "output"; stream: "out" | "err"; text: string };
+
 export type ProjectTestPreview = {
   token: string;
   workspace: string;
@@ -221,6 +232,12 @@ export type AnywayApi = {
     step: (id: string, action: DebugAction) => Promise<void>;
     stop: () => Promise<boolean>;
     onState: (callback: (state: DebugState) => void) => Unsubscribe;
+  };
+  preview: {
+    start: () => Promise<PreviewState>;
+    stop: () => Promise<PreviewState>;
+    status: () => Promise<PreviewState>;
+    onEvent: (callback: (event: PreviewEvent) => void) => Unsubscribe;
   };
   projectTest: {
     preview: (kind?: "test" | "typecheck") => Promise<ProjectTestPreview>;

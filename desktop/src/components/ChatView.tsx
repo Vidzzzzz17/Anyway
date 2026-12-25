@@ -56,6 +56,8 @@ type Props = {
   onToggleSidebar: () => void;
   onOpenFolder: () => void;
   onOpenEditor: () => void;
+  onOpenPreview: () => void;
+  onStartBuild: () => void;
   onSubmit: () => void;
   onCancel: () => void;
   onResumeTask: (request: string) => void;
@@ -176,6 +178,11 @@ export function ChatView(props: Props) {
               </>
             ) : null}
           </div>
+          {props.rootName ? (
+            <button type="button" className="chip-button" onClick={props.onOpenPreview}>
+              <Monitor size={12} /> Preview
+            </button>
+          ) : null}
           {props.hasEditor ? (
             <button type="button" className="chip-button" onClick={props.onOpenEditor}>
               Editor <ArrowUpRight size={13} />
@@ -460,6 +467,7 @@ export function ChatView(props: Props) {
 
         {empty ? (
           <div className="composer-below">
+            {props.rootName ? <button type="button" className="plan-chip" onClick={props.onStartBuild}>Build an app</button> : null}
             <button type="button" className="plan-chip" onClick={planIdea}>
               Plan an idea <kbd>Shift+Tab</kbd>
             </button>
