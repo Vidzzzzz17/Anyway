@@ -23,6 +23,7 @@ import {
   type SymbolPosition,
   type Settings,
   type PreviewState,
+  type ProjectGraph,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
@@ -977,8 +978,30 @@ export default function App() {
 
     try {
       if (agentRequestId.current !== id) return;
+      let enrichedRequest = request;
+      if (rootRef.current?.root && !focused) {
+        try {
+          const graph: ProjectGraph = await api.fs.projectGraph();
+          if (agentRequestId.current !== id) return;
+          const graphContext = {
+            workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current.name),
+            summary: graph.summary,
+            packageManager: graph.manifest.packageManager ?? null,
+            scripts: (graph.manifest.scripts ?? []).slice(0, 30),
+            packages: graph.packages.slice(0, 40),
+            dependencyHotspots: graph.hotspots.slice(0, 12),
+            localImportEdges: graph.edges.filter((edge) => edge.kind === "imports").slice(0, 80),
+            unresolvedImports: graph.unresolved.slice(0, 20),
+            scanLimited: graph.limited,
+          };
+          enrichedRequest += "\\n\\nRead-only project structure context (generated from the current workspace; use as navigation hints and verify files before editing):\\n" + JSON.stringify(graphContext);
+          setAgentSteps((previous) => [...previous.slice(-5), `Mapped ${graph.summary.files} project files`]);
+        } catch (error) {
+          setNotice(`Project map unavailable; continuing with normal context. ${errorMessage(error)}`);
+        }
+      }
       const result = await api.ai.agent({
-        request,
+        request: enrichedRequest,
         mode: focused ? "Agent" : agentMode,
         activeFile: tab?.path ?? "",
         files,

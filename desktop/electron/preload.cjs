@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("anyway", {
     applyRename: (token) => invoke("fs:applyRename", token),
     readSymbolTarget: (filePath) => invoke("fs:readSymbolTarget", filePath),
     rank: (query, limit) => invoke("fs:rank", query, limit),
+    projectGraph: () => invoke("fs:projectGraph"),
     onChanged: (callback) => listen("fs:changed", callback),
   },
   git: {
