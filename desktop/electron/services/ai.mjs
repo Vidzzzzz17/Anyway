@@ -547,7 +547,7 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
   if (payload?.focused !== undefined) {
     const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
     const model = z.string().min(1).max(256).parse(payload.model);
-    onStep({ kind: "note", label: "Focused edit · one model request" });
+    await onStep({ kind: "note", label: "Focused edit · one model request" });
     return focusedEdit({ ...payload, model }, {
       snapshot: files.reviewSnapshot,
       sameFile: files.sameReviewFile,
@@ -665,14 +665,14 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
           collected.set(file.name, file.content);
           baselines.set(file.name, file.snapshot);
           readNames.add(file.name);
-          onStep({ kind: "read", label: `Reading ${file.relative}` });
+          await onStep({ kind: "read", label: `Reading ${file.relative}` });
           addObservation(observations, `FILE ${file.relative} (source in files)`);
         } catch (error) {
           if (String(error?.message).startsWith("A proposal file changed")) throw error;
           addObservation(observations, `ERROR reading ${target}: ${String(error?.message ?? error)}`);
         }
       } else if (step.action === "search") {
-        onStep({ kind: "search", label: `Searching for “${target}”` });
+        await onStep({ kind: "search", label: `Searching for “${target}”` });
         try {
           const hits = (await files.search(target)).slice(0, 12);
           addObservation(observations, hits.length
@@ -680,7 +680,7 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
             : `No matches for ${target}.`);
         } catch { addObservation(observations, "Search could not be completed."); }
       } else {
-        onStep({ kind: "list", label: `Listing ${target || "the project root"}` });
+        await onStep({ kind: "list", label: `Listing ${target || "the project root"}` });
         try {
           const entries = await files.listForAgent(target);
           addObservation(observations, `ENTRIES in ${target || "."}\n${entries.join("\n")}`);
