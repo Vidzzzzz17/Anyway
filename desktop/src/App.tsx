@@ -984,7 +984,7 @@ export default function App() {
           const graph: ProjectGraph = await api.fs.projectGraph();
           if (agentRequestId.current !== id) return;
           const graphContext = {
-            workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current.name),
+            workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current?.name ?? "workspace"),
             summary: graph.summary,
             packageManager: graph.manifest.packageManager ?? null,
             scripts: (graph.manifest.scripts ?? []).slice(0, 30),
@@ -994,7 +994,7 @@ export default function App() {
             unresolvedImports: graph.unresolved.slice(0, 20),
             scanLimited: graph.limited,
           };
-          enrichedRequest += "\\n\\nRead-only project structure context (generated from the current workspace; use as navigation hints and verify files before editing):\\n" + JSON.stringify(graphContext);
+          enrichedRequest += "\\n\\nRead-only project structure context (generated from the current workspace; use as navigation hints and verify files before editing):\\n" + JSON.stringify(graphContext).slice(0, 12_000);
           setAgentSteps((previous) => [...previous.slice(-5), `Mapped ${graph.summary.files} project files`]);
         } catch (error) {
           setNotice(`Project map unavailable; continuing with normal context. ${errorMessage(error)}`);
