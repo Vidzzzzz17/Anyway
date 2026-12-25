@@ -69,3 +69,26 @@ test("rejects a project without package.json or a dev script before spawning", a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("launches and stops a real local HTTP dev server", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "anyway-preview-integration-"));
+  const manager = new PreviewServerManager({ getRoot: () => root });
+  try {
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { dev: "node server.mjs" } }));
+    await writeFile(path.join(root, "server.mjs"), [
+      'import http from "node:http";',
+      'const server = http.createServer((_request, response) => { response.end("preview-ok"); });',
+      'server.listen(Number(process.env.PORT), process.env.HOST);',
+    ].join("\n"));
+    const state = await manager.start();
+    assert.equal(state.status, "running");
+    const response = await fetch(state.url);
+    assert.equal(await response.text(), "preview-ok");
+    await manager.stop();
+    assert.equal(manager.snapshot().status, "stopped");
+    await assert.rejects(fetch(state.url));
+  } finally {
+    await manager.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
