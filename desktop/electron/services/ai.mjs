@@ -115,7 +115,7 @@ export const MODEL_CATALOG = [
 
 const inputSchema = z
   .object({
-    request: z.string().trim().min(8).max(1_200),
+    request: z.string().trim().min(8).max(16_000),
     mode: z.enum(["Agent", "Plan"]),
     activeFile: z.string().max(400),
     files: z
