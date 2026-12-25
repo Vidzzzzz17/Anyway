@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { PreviewServerManager, resolvePreviewCommand } from "./preview-server.mjs";
+
+test("uses only a package manager dev script and fixed arguments", () => {
+  const pkg = { scripts: { dev: "vite --host 0.0.0.0" } };
+  assert.deepEqual(resolvePreviewCommand(pkg), { command: "npm", args: ["run", "dev"] });
+  assert.deepEqual(resolvePreviewCommand(pkg, "pnpm"), { command: "pnpm", args: ["run", "dev"] });
+  assert.throws(() => resolvePreviewCommand({ scripts: {} }), /does not define a dev script/);
+  assert.throws(() => resolvePreviewCommand(pkg, "custom"), /Unsupported package manager/);
+});
+
+test("starts a local dev server with loopback-only host and bounded output", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "anyway-preview-"));
+  let options;
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.pid = 999999;
+  child.kill = () => child.emit("exit", 0, "SIGTERM");
+  try {
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    const manager = new PreviewServerManager({
+      getRoot: () => root,
+      spawn: (command, args, nextOptions) => { options = { command, args, ...nextOptions }; return child; },
+      findPort: async () => 43123,
+      fetchImpl: async () => ({ status: 200 }),
+      platform: "linux",
+      now: (() => { let value = 0; return () => value += 10; })(),
+    });
+    const state = await manager.start();
+    assert.equal(state.status, "running");
+    assert.equal(state.url, "http://127.0.0.1:43123");
+    assert.equal(options.command, "npm");
+    assert.deepEqual(options.args, ["run", "dev"]);
+    assert.equal(options.env.HOST, "127.0.0.1");
+    assert.equal(options.env.HOSTNAME, "127.0.0.1");
+    assert.equal(options.shell, false);
+    child.stdout.write("ready\n");
+    assert.equal(manager.snapshot().output.at(-1).text, "ready");
+    await manager.stop();
+    assert.equal(manager.snapshot().status, "stopped");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a project without package.json or a dev script before spawning", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "anyway-preview-"));
+  let spawned = false;
+  try {
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+    const manager = new PreviewServerManager({
+      getRoot: () => root,
+      spawn: () => { spawned = true; throw new Error("must not spawn"); },
+      findPort: async () => 43123,
+    });
+    await assert.rejects(manager.start(), /does not define a dev script/);
+    assert.equal(spawned, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
