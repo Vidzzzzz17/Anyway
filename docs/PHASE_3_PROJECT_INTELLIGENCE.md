@@ -22,3 +22,8 @@
 6. Add dependency-aware refactoring previews, explicit approval, and rollback.
 
 This branch is an incremental Phase 3 delivery, not completion of the full product roadmap. Merge only after the latest CI and the parent Phase 1/2 work are reviewed and integrated.
+
+
+### Agent test discovery
+
+The Agent and Plan context now includes a bounded, read-only test discovery pass. It uses the in-memory semantic index to surface likely test/spec files and lists root package scripts whose names indicate test, check, typecheck, lint, build, or validation work. This is discovery metadata only: the agent is instructed not to execute scripts. Running a project check still requires the existing explicit script preview and approval flow.

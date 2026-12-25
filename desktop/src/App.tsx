@@ -985,6 +985,18 @@ export default function App() {
           if (agentRequestId.current !== id) return;
           const semantic = await api.fs.semanticSearch(request, 8);
           if (agentRequestId.current !== id) return;
+          const testIndex = await api.fs.semanticSearch("test spec tests __tests__ vitest jest playwright", 12).catch(() => ({
+            results: [],
+            stats: { indexed: 0, reused: 0, removed: 0, limited: false },
+          }));
+          if (agentRequestId.current !== id) return;
+          const testFiles = testIndex.results
+            .filter((item) => /(?:^|\\/)(?:__tests__|tests?)(?:\\/|$)|\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(item.relative))
+            .slice(0, 8)
+            .map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt }));
+          const availableChecks = (graph.manifest.scripts ?? [])
+            .filter((name) => /^(?:test|test:|check|check:|typecheck|lint|build|validate)/i.test(name))
+            .slice(0, 20);
           const graphContext = {
             workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current?.name ?? "workspace"),
             summary: graph.summary,
@@ -993,6 +1005,12 @@ export default function App() {
             packages: graph.packages.slice(0, 40),
             dependencyHotspots: graph.hotspots.slice(0, 12),
             relevantFiles: semantic.results.map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt })),
+            testDiscovery: {
+              candidateFiles: testFiles,
+              availableChecks,
+              executionPolicy: "Discovery only. Do not run scripts; use the explicit review-before-run flow.",
+              indexRefresh: testIndex.stats,
+            },
             indexRefresh: semantic.stats,
             localImportEdges: graph.edges.filter((edge) => edge.kind === "imports").slice(0, 80),
             unresolvedImports: graph.unresolved.slice(0, 20),
