@@ -7,6 +7,7 @@ import * as files from "./files.mjs";
 import { focusedEdit, focusedEditResponseSchema } from "./focused-edit.mjs";
 import { prepareAgentChanges } from "./agent-changes.mjs";
 import { sanitizeTabCompletion } from "./tab-completion.mjs";
+import { assertAgentPermission } from "./agent-permissions.mjs";
 
 const GATEWAY_MODEL = "openai/gpt-5.3-codex";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
@@ -577,6 +578,7 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
   const used = new Set();
   const readNames = new Set();
   const researchLimits = { read: 4, search: 2, list: 1 };
+  assertAgentPermission("workspace.read");
   const timeout = AbortSignal.timeout(105_000);
   const deadline = cancellationSignal ? AbortSignal.any([timeout, cancellationSignal]) : timeout;
   const seenFailures = [];
