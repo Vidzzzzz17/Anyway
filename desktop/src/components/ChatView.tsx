@@ -56,6 +56,8 @@ type Props = {
   onToggleSidebar: () => void;
   onOpenFolder: () => void;
   onOpenEditor: () => void;
+  previewStatus: "stopped" | "starting" | "running" | "stopping" | "error";
+  onOpenPreview: () => void;
   onSubmit: () => void;
   onCancel: () => void;
   onResumeTask: (request: string) => void;
@@ -176,6 +178,11 @@ export function ChatView(props: Props) {
               </>
             ) : null}
           </div>
+          {props.rootName ? (
+            <button type="button" className="chip-button" onClick={props.onOpenPreview}>
+              <Monitor size={12} /> {props.previewStatus === "running" ? "Preview" : "Build"}
+            </button>
+          ) : null}
           {props.hasEditor ? (
             <button type="button" className="chip-button" onClick={props.onOpenEditor}>
               Editor <ArrowUpRight size={13} />
