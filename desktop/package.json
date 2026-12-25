@@ -15,7 +15,8 @@
     "package:win": "npm run build && electron-builder --win",
     "package:mac": "npm run build && electron-builder --mac dmg",
     "package:dir": "npm run build && electron-builder --win --dir",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:agent-sessions": "node --test electron/services/agent-sessions.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.163",
@@ -53,7 +54,10 @@
     "productName": "Anyway",
     "artifactName": "Anyway-${version}-${arch}.${ext}",
     "compression": "normal",
-    "asarUnpack": ["electron/services/compiler-navigation*.mjs", "**/node_modules/typescript/**/*"],
+    "asarUnpack": [
+      "electron/services/compiler-navigation*.mjs",
+      "**/node_modules/typescript/**/*"
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -67,8 +71,18 @@
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "mac": {
@@ -76,7 +90,13 @@
       "category": "public.app-category.developer-tools",
       "identity": null,
       "target": [
-        { "target": "dmg", "arch": ["x64", "arm64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ]
     },
     "dmg": {
