@@ -74,8 +74,9 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win) {
+async function registerIpc(win) {
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
+  await agentSessions.recoverInterrupted();
   const activeAgents = new Map();
   const send = (channel, payload) => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
@@ -302,7 +303,7 @@ app.whenReady().then(async () => {
     settings.setPreference({ theme: process.env.ANYWAY_SMOKE_THEME });
   }
   mainWindow = createWindow();
-  registerIpc(mainWindow);
+  await registerIpc(mainWindow);
 
   mainWindow.once("ready-to-show", () => {
     if (!isSmoke) mainWindow.show();
