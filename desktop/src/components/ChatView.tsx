@@ -56,7 +56,6 @@ type Props = {
   onToggleSidebar: () => void;
   onOpenFolder: () => void;
   onOpenEditor: () => void;
-  previewStatus: "stopped" | "starting" | "running" | "stopping" | "error";
   onOpenPreview: () => void;
   onStartBuild: () => void;
   onSubmit: () => void;
