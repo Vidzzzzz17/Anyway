@@ -244,6 +244,13 @@ export default function App() {
     }
   }, []);
 
+  const startBuildWorkflow = useCallback(() => {
+    setSurface("chat");
+    setAgentMode("Agent");
+    setAgentRequest((previous) => previous.trim() ? previous : "Build a new application in this workspace. Requirements: ");
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
+  }, []);
+
   const addPreviewElementContext = useCallback((element: SelectedElement) => {
     const context = [
       "Please update the selected element in the running app.",
@@ -1631,8 +1638,8 @@ export default function App() {
               onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
-              previewStatus={previewState.status}
               onOpenPreview={() => setSurface("preview")}
+              onStartBuild={startBuildWorkflow}
               onSubmit={() => void submitAgent()}
               onCancel={cancelAgent}
               onResumeTask={resumeAgentTask}
