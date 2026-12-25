@@ -13,6 +13,7 @@ import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 import { createAgentSessionStore } from "./services/agent-sessions.mjs";
+import { PreviewServerManager } from "./services/preview-server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -76,6 +77,12 @@ function createWindow() {
 
 function registerIpc(win, agentSessions) {
   const activeAgents = new Map();
+  const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
+  previewServer.subscribe((event) => {
+    if (!win.isDestroyed()) win.webContents.send("preview:event", event);
+  });
+  win.webContents.once("destroyed", () => void previewServer.dispose());
+  win.once("closed", () => void previewServer.dispose());
   const send = (channel, payload) => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
   };
@@ -100,12 +107,14 @@ function registerIpc(win, agentSessions) {
 
   handle("dialog:openFolder", async () => {
     if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
+    await previewServer.stop();
     const opened = await files.chooseFolder(win);
     if (opened) settings.touchFolder(opened.root);
     return opened;
   });
   handle("dialog:openFolderAt", async (dir) => {
     if (debuggerSession.isRunning()) throw new Error("Stop debugging before opening another folder.");
+    await previewServer.stop();
     if (!dir || !fs.existsSync(dir)) throw new Error("That folder no longer exists.");
     const opened = await files.openFolderAt(dir);
     settings.touchFolder(opened.root);
@@ -190,6 +199,22 @@ function registerIpc(win, agentSessions) {
     return projectTests.run(event.sender.id, token);
   });
   handle("project-test:cancel", (event) => projectTests.stop(event.sender.id));
+
+  handle("preview:start", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Preview requests must come from the active Anyway window.");
+    if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting the app preview.");
+    if (projectTests.isRunning()) throw new Error("Wait for the project test to finish before starting the app preview.");
+    if (terminal.isRunning()) throw new Error("Stop the running terminal command before starting the app preview.");
+    return previewServer.start();
+  });
+  handle("preview:stop", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Preview requests must come from the active Anyway window.");
+    return previewServer.stop();
+  });
+  handle("preview:status", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Preview status is only available to the active Anyway window.");
+    return previewServer.snapshot();
+  });
 
   const debugOwner = testOwner;
   win.webContents.once("destroyed", () => debuggerSession.dispose(debugOwner));
