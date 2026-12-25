@@ -985,7 +985,7 @@ export default function App() {
           if (agentRequestId.current !== id) return;
           const semantic = await api.fs.semanticSearch(request, 8);
           if (agentRequestId.current !== id) return;
-          const testIndex = await api.fs.semanticSearch("test spec tests __tests__ vitest jest playwright", 12).catch(() => ({
+            .filter((item) => item.relative.split("/").some((part) => ["test", "tests", "__tests__"].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(item.relative))
             results: [],
             stats: { indexed: 0, reused: 0, removed: 0, limited: false },
           }));
