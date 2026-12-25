@@ -7,37 +7,6 @@ const MAX_OUTPUT = 180;
 const START_TIMEOUT_MS = 45_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function packageCommand(packageJson, root) {
-  const declared = String(packageJson.packageManager ?? "").split("@")[0];
-  const manager = ["npm", "pnpm", "yarn", "bun"].includes(declared)
-    ? declared
-    : ["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].find((name) => name)
-      ? null
-      : "npm";
-  let selected = manager;
-  if (!selected) {
-    const candidates = [
-      ["pnpm-lock.yaml", "pnpm"],
-      ["yarn.lock", "yarn"],
-      ["bun.lock", "bun"],
-      ["bun.lockb", "bun"],
-    ];
-    selected = "npm";
-    for (const [file, value] of candidates) {
-      try {
-        // The lockfile selection is resolved by the async factory below.
-        if (packageJson.__lockfiles?.includes(file)) { selected = value; break; }
-      } catch {}
-    }
-  }
-  return {
-    command: selected,
-    args: selected === "npm" ? ["run", "dev"] : ["run", "dev"],
-    script: packageJson.scripts.dev,
-    root,
-  };
-}
-
 async function detectPackageManager(root, packageJson) {
   const declared = String(packageJson.packageManager ?? "").split("@")[0];
   if (["npm", "pnpm", "yarn", "bun"].includes(declared)) return declared;
@@ -139,7 +108,7 @@ export class PreviewServerManager {
     }
     const manager = await detectPackageManager(root, packageJson);
     const port = await this.findPort();
-    const command = packageCommand({ ...packageJson, packageManager: manager }, root);
+    const command = resolvePreviewCommand(packageJson, manager);
     this.state = { status: "starting", url: null, port, root, output: [] };
     this.publish({ type: "state", state: this.snapshot() });
 
