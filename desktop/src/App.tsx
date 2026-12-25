@@ -953,6 +953,10 @@ export default function App() {
     }
   }, [agentMode, agentRequest, extraContext]);
 
+  const resumeAgentTask = useCallback((request: string) => {
+    void submitAgent(request);
+  }, [submitAgent]);
+
   const ensureNoUnsavedEdits = (changes: ReviewedChange[]) => {
     const dirty = tabsRef.current.find((tab) =>
       tab.content !== tab.saved && changes.some((change) => api.platform === "win32" ? change.path.toLowerCase() === tab.path.toLowerCase() : change.path === tab.path),
@@ -1578,6 +1582,7 @@ export default function App() {
               onOpenEditor={() => setSurface("editor")}
               onSubmit={() => void submitAgent()}
               onCancel={cancelAgent}
+              onResumeTask={resumeAgentTask}
               onOpenDiff={openProposalDiff}
               onAccept={() => void acceptProposal()}
               onDiscard={discardProposal}
