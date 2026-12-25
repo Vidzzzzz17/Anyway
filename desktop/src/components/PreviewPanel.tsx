@@ -35,7 +35,7 @@ type Props = {
 };
 
 const SELECT_PREFIX = "__ANYWAY_PREVIEW_SELECTION__";
-const selectionScript = \`(() => {
+const selectionScript = `(() => {
   if (window.__anywayPreviewSelectionInstalled) return;
   window.__anywayPreviewSelectionInstalled = true;
   let active = false;
@@ -101,7 +101,7 @@ const selectionScript = \`(() => {
     document.documentElement.style.cursor = active ? "crosshair" : "";
     if (!active) clearHover();
   };
-})()\`;
+})()`;
 
 export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onOpenEditor, onElementSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
