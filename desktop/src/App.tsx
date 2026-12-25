@@ -200,6 +200,13 @@ export default function App() {
 
   useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
 
+  const cancelAgent = useCallback(() => {
+    agentRequestId.current++;
+    void api.ai.cancel();
+    setAgentPhase("idle");
+    setAgentError("Task cancelled. No files were changed.");
+  }, []);
+
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 4200);
@@ -1570,6 +1577,7 @@ export default function App() {
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
               onSubmit={() => void submitAgent()}
+              onCancel={cancelAgent}
               onOpenDiff={openProposalDiff}
               onAccept={() => void acceptProposal()}
               onDiscard={discardProposal}
