@@ -23,6 +23,7 @@ import {
   type SymbolPosition,
   type Settings,
   type PreviewState,
+  type ProjectGraph,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
@@ -977,8 +978,52 @@ export default function App() {
 
     try {
       if (agentRequestId.current !== id) return;
+      let enrichedRequest = request;
+      if (rootRef.current?.root && !focused) {
+        try {
+          const graph: ProjectGraph = await api.fs.projectGraph();
+          if (agentRequestId.current !== id) return;
+          const semantic = await api.fs.semanticSearch(request, 8);
+          if (agentRequestId.current !== id) return;
+            .filter((item) => item.relative.split("/").some((part) => ["test", "tests", "__tests__"].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(item.relative))
+            results: [],
+            stats: { indexed: 0, reused: 0, removed: 0, limited: false },
+          }));
+          if (agentRequestId.current !== id) return;
+          const testFiles = testIndex.results
+            .filter((item) => /(?:^|\\/)(?:__tests__|tests?)(?:\\/|$)|\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(item.relative))
+            .slice(0, 8)
+            .map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt }));
+          const availableChecks = (graph.manifest.scripts ?? [])
+            .filter((name) => /^(?:test|test:|check|check:|typecheck|lint|build|validate)/i.test(name))
+            .slice(0, 20);
+          const graphContext = {
+            workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current?.name ?? "workspace"),
+            summary: graph.summary,
+            packageManager: graph.manifest.packageManager ?? null,
+            scripts: (graph.manifest.scripts ?? []).slice(0, 30),
+            packages: graph.packages.slice(0, 40),
+            dependencyHotspots: graph.hotspots.slice(0, 12),
+            relevantFiles: semantic.results.map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt })),
+            testDiscovery: {
+              candidateFiles: testFiles,
+              availableChecks,
+              executionPolicy: "Discovery only. Do not run scripts; use the explicit review-before-run flow.",
+              indexRefresh: testIndex.stats,
+            },
+            indexRefresh: semantic.stats,
+            localImportEdges: graph.edges.filter((edge) => edge.kind === "imports").slice(0, 80),
+            unresolvedImports: graph.unresolved.slice(0, 20),
+            scanLimited: graph.limited,
+          };
+          enrichedRequest += "\\n\\nRead-only project structure context (generated from the current workspace; use as navigation hints and verify files before editing):\\n" + JSON.stringify(graphContext).slice(0, 12_000);
+          setAgentSteps((previous) => [...previous.slice(-5), `Mapped ${graph.summary.files} project files`]);
+        } catch (error) {
+          setNotice(`Project map unavailable; continuing with normal context. ${errorMessage(error)}`);
+        }
+      }
       const result = await api.ai.agent({
-        request,
+        request: enrichedRequest,
         mode: focused ? "Agent" : agentMode,
         activeFile: tab?.path ?? "",
         files,

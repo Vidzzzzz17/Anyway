@@ -85,6 +85,19 @@ export type SearchResult = { path: string; relative: string; line: number; colum
 export type SearchOptions = { matchCase: boolean; wholeWord: boolean };
 
 export type RankedFile = { path: string; relative: string; score: number };
+export type SemanticSearchResult = { path: string; relative: string; score: number; line: number; excerpt: string };
+export type SemanticSearchResponse = { results: SemanticSearchResult[]; stats: { indexed: number; reused: number; removed: number; limited: boolean } };
+export type ProjectGraph = {
+  generatedAt: string;
+  limited: boolean;
+  summary: { files: number; localImports: number; externalImports: number; unresolvedImports: number; packages: number; bytesRead: number };
+  manifest: { name?: string | null; packageManager?: string | null; scripts?: string[]; dependencies?: string[] };
+  nodes: { id: string; kind: string; hash: string; size: number }[];
+  edges: { from: string; to: string; kind: string }[];
+  unresolved: { from: string; specifier: string }[];
+  hotspots: { path: string; incoming: number; outgoing: number }[];
+  packages: string[];
+};
 
 export type FocusedEdit = { filePath: string; from: number; to: number; document: string };
 export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
@@ -212,6 +225,8 @@ export type AnywayApi = {
     }>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
+    semanticSearch: (query: string, limit?: number) => Promise<SemanticSearchResponse>;
+    projectGraph: () => Promise<ProjectGraph>;
     onChanged: (callback: () => void) => Unsubscribe;
   };
   git: {

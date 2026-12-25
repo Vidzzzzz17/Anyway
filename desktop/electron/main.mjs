@@ -14,6 +14,7 @@ import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 import { createAgentSessionStore } from "./services/agent-sessions.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
+import { buildProjectGraph } from "./services/project-graph.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -177,6 +178,13 @@ function registerIpc(win, agentSessions) {
     return snapshot;
   });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
+  handle("fs:semanticSearch", (query, limit) => files.semanticSearch(query, limit));
+  handle("fs:projectGraph", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Project analysis must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before analyzing its project structure.");
+    return buildProjectGraph(workspace);
+  });
 
   handle("git:status", () => git.status());
   handle("git:diff", (filePath, staged) => git.diff(filePath, staged));
