@@ -14,6 +14,8 @@ type GuestEvent = Event & {
   line?: number;
   sourceId?: string;
   url?: string;
+  errorDescription?: string;
+  errorCode?: number;
 };
 
 export type SelectedElement = {
@@ -146,11 +148,17 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
     };
     const onFailure = (event: Event) => {
       const detail = event as GuestEvent;
-      if (detail.message) setConsoleLines((items) => [...items.slice(-99), "[LOAD] " + detail.message]);
+      const reason = detail.errorDescription || detail.message;
+      if (reason) setConsoleLines((items) => [...items.slice(-99), "[LOAD " + (detail.errorCode ?? "") + "] " + reason]);
     };
     const onNavigate = (event: Event) => {
       const detail = event as GuestEvent;
-      if (detail.url && !detail.url.startsWith(state.url!)) event.preventDefault();
+      if (!detail.url) return;
+      try {
+        if (new URL(detail.url).origin !== new URL(state.url!).origin) event.preventDefault();
+      } catch {
+        event.preventDefault();
+      }
     };
     view.addEventListener("dom-ready", onReady);
     view.addEventListener("console-message", onConsole);
