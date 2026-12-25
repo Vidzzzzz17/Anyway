@@ -107,6 +107,23 @@ export function createAgentSessionStore(directory) {
       });
     },
 
+    async recoverInterrupted() {
+      return mutate((sessions) => {
+        const at = new Date().toISOString();
+        let recovered = 0;
+        for (const session of sessions) {
+          if (session.status !== "running") continue;
+          session.status = "failed";
+          session.updatedAt = at;
+          session.error = "Anyway closed before this task completed. Run it again to continue.";
+          session.events.push({ at, kind: "interrupted", label: "Task interrupted when Anyway closed" });
+          session.events = session.events.slice(-MAX_EVENTS);
+          recovered++;
+        }
+        return recovered;
+      });
+    },
+
     async list(limit = 30) {
       return (await readAll()).slice(0, Math.max(1, Math.min(50, Number(limit) || 30))).map((item) => ({
         id: item.id,
