@@ -16,7 +16,8 @@
     "package:mac": "npm run build && electron-builder --mac dmg",
     "package:dir": "npm run build && electron-builder --win --dir",
     "smoke": "node scripts/smoke.mjs",
-    "test:agent-sessions": "node --test electron/services/agent-sessions.test.mjs electron/services/agent-permissions.test.mjs"
+    "test:agent-sessions": "node --test electron/services/agent-sessions.test.mjs electron/services/agent-permissions.test.mjs",
+    "test:preview": "node --test electron/services/preview-server.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.163",
