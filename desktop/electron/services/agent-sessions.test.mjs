@@ -64,3 +64,18 @@ test("bounds persisted history and event logs", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("marks in-flight tasks as interrupted after an application restart", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "anyway-agent-sessions-"));
+  try {
+    const firstRun = createAgentSessionStore(directory);
+    const running = await firstRun.create({ request: "Refactor the workspace index" });
+    const secondRun = createAgentSessionStore(directory);
+    assert.equal(await secondRun.recoverInterrupted(), 1);
+    const recovered = await secondRun.get(running.id);
+    assert.equal(recovered.status, "failed");
+    assert.match(recovered.error, /closed before this task completed/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
