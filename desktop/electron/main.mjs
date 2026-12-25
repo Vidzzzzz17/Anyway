@@ -225,7 +225,7 @@ function registerIpc(win) {
           provider: payload?.provider,
           model: payload?.model,
         });
-        event.sender.send("ai:progress", { kind: "started", label: "Task session created", sessionId: session.id });
+        event.sender.send("ai:progress", { kind: "note", label: "Task session created", sessionId: session.id });
       }
       const result = await ai.agentPropose(payload, async (step) => {
         if (session) await agentSessions.checkpoint(session.id, step);
