@@ -55,6 +55,7 @@ function createWindow() {
       sandbox: false,
       spellcheck: false,
       backgroundThrottling: false,
+      webviewTag: true,
     },
   });
 
