@@ -108,7 +108,7 @@ export class PreviewServerManager {
     }
     const manager = await detectPackageManager(root, packageJson);
     const port = await this.findPort();
-    const command = resolvePreviewCommand(packageJson, manager);
+    const command = resolvePreviewCommand(packageJson, manager, port);
     this.state = { status: "starting", url: null, port, root, output: [] };
     this.publish({ type: "state", state: this.snapshot() });
 
@@ -211,10 +211,22 @@ export class PreviewServerManager {
   }
 }
 
-export function resolvePreviewCommand(packageJson, manager = "npm") {
+export function resolvePreviewCommand(packageJson, manager = "npm", port = 4173) {
   if (!["npm", "pnpm", "yarn", "bun"].includes(manager)) throw new Error("Unsupported package manager.");
-  if (typeof packageJson?.scripts?.dev !== "string" || !packageJson.scripts.dev.trim()) {
+  const script = packageJson?.scripts?.dev;
+  if (typeof script !== "string" || !script.trim()) {
     throw new Error("This project does not define a dev script in package.json.");
   }
-  return { command: manager, args: ["run", "dev"] };
+  const hostFlag = script.match(/(?:--host|--hostname)(?:=|\s+)([^\s]+)/i);
+  if (hostFlag && !["127.0.0.1", "localhost", "::1"].includes(hostFlag[1].replace(/^["']|["']$/g, ""))) {
+    throw new Error("The dev script explicitly binds to a non-local host. Change it to 127.0.0.1 before starting an Anyway preview.");
+  }
+  const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies };
+  const nextApp = Object.prototype.hasOwnProperty.call(dependencies, "next");
+  const supportsHostFlags = nextApp || ["vite", "astro", "nuxt", "@sveltejs/kit", "webpack-dev-server", "parcel", "@angular/cli"].some((name) => Object.prototype.hasOwnProperty.call(dependencies, name));
+  const args = ["run", "dev"];
+  if (supportsHostFlags) {
+    args.push("--", nextApp ? "--hostname" : "--host", "127.0.0.1", "--port", String(port));
+  }
+  return { command: manager, args };
 }
