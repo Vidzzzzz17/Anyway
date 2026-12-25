@@ -56,6 +56,7 @@ type Props = {
   onOpenFolder: () => void;
   onOpenEditor: () => void;
   onSubmit: () => void;
+  onCancel: () => void;
   onOpenDiff: (fileName?: string) => void;
   onAccept: () => void;
   onDiscard: () => void;
@@ -175,7 +176,8 @@ export function ChatView(props: Props) {
               <>
                 <div className="chat-working">
                   <Loader2 size={15} className="spin" />
-                  <span>{props.mode === "Plan" ? "Building a plan" : "Drafting a change"} with {props.selectedModel?.name ?? "the model"}…</span>
+                  <span>{props.mode === "Plan" ? "Building a plan" : "Working through the task"} with {props.selectedModel?.name ?? "the model"}…</span>
+                  <button type="button" className="text-button" onClick={props.onCancel}>Stop</button>
                 </div>
                 {props.steps.length ? (
                   <ul className="agent-steps">
