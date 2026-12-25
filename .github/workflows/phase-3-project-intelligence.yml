@@ -1,0 +1,27 @@
+name: Phase 3 project intelligence
+on:
+  pull_request:
+    paths:
+      - "desktop/electron/services/project-graph.*"
+      - "desktop/package.json"
+      - ".github/workflows/phase-3-project-intelligence.yml"
+  push:
+    branches:
+      - feat/phase-3-project-intelligence
+jobs:
+  project-graph:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run test:project-graph
+      - run: npm run typecheck
+      - run: npm run build
