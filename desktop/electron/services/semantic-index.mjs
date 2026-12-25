@@ -4,7 +4,18 @@ const IGNORED = new Set([".git",".next",".nuxt",".output",".turbo",".vercel","no
 const TEXT_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rs|go|java|kt|swift|c|h|cpp|hpp|cs|php|rb|ex|exs|md|mdx|json|ya?ml|toml|css|scss|html|sql)$/i;
 const STOP = new Set("about after again against all also and any are as at be been before between both but by can could did do does doing down during each few for from further had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours".split(" "));
 const WORD = /[\p{L}\p{N}_$-]{2,}/gu;
-function termsOf(value) { return (String(value ?? "").toLowerCase().match(WORD) ?? []).filter((term) => !STOP.has(term)).slice(0,12000); }
+function normalizeTerm(term) {
+ let value=term.toLowerCase();
+ if(value.length>5&&value.endsWith("ies"))value=value.slice(0,-3)+"y";
+ else if(value.length>4&&value.endsWith("s")&&!value.endsWith("ss"))value=value.slice(0,-1);
+ if(value.length>6&&value.endsWith("ed"))value=value.slice(0,-2)+(value.endsWith("ved")?"e":"");
+ if(value.length>7&&value.endsWith("ing"))value=value.slice(0,-3);
+ return value;
+}
+function termsOf(value) {
+ const expanded=String(value??"").replace(/([a-z0-9])([A-Z])/g,"$1 $2").toLowerCase();
+ return (expanded.match(WORD)??[]).map(normalizeTerm).filter((term)=>term.length>1&&!STOP.has(term)).slice(0,12000);
+}
 function excerptFor(content, terms) {
  const lines=content.split(/\r\n?|\n/); let best=null;
  for(let i=0;i<lines.length;i++){const line=lines[i].trim();if(!line)continue;const text=line.toLowerCase();const hits=terms.reduce((n,t)=>n+(text.includes(t)?1:0),0);if(hits&&(!best||hits>best.hits))best={line:i+1,text:line.slice(0,220),hits};}
