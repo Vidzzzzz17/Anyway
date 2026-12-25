@@ -85,6 +85,8 @@ export type SearchResult = { path: string; relative: string; line: number; colum
 export type SearchOptions = { matchCase: boolean; wholeWord: boolean };
 
 export type RankedFile = { path: string; relative: string; score: number };
+export type SemanticSearchResult = { path: string; relative: string; score: number; line: number; excerpt: string };
+export type SemanticSearchResponse = { results: SemanticSearchResult[]; stats: { indexed: number; reused: number; removed: number; limited: boolean } };
 export type ProjectGraph = {
   generatedAt: string;
   limited: boolean;
@@ -223,6 +225,7 @@ export type AnywayApi = {
     }>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
+    semanticSearch: (query: string, limit?: number) => Promise<SemanticSearchResponse>;
     projectGraph: () => Promise<ProjectGraph>;
     onChanged: (callback: () => void) => Unsubscribe;
   };

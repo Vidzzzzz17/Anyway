@@ -983,6 +983,8 @@ export default function App() {
         try {
           const graph: ProjectGraph = await api.fs.projectGraph();
           if (agentRequestId.current !== id) return;
+          const semantic = await api.fs.semanticSearch(request, 8);
+          if (agentRequestId.current !== id) return;
           const graphContext = {
             workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current?.name ?? "workspace"),
             summary: graph.summary,
@@ -990,6 +992,8 @@ export default function App() {
             scripts: (graph.manifest.scripts ?? []).slice(0, 30),
             packages: graph.packages.slice(0, 40),
             dependencyHotspots: graph.hotspots.slice(0, 12),
+            relevantFiles: semantic.results.map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt })),
+            indexRefresh: semantic.stats,
             localImportEdges: graph.edges.filter((edge) => edge.kind === "imports").slice(0, 80),
             unresolvedImports: graph.unresolved.slice(0, 20),
             scanLimited: graph.limited,

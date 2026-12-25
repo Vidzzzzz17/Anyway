@@ -5,6 +5,7 @@ import { dialog } from "electron";
 import { literalMatcher, searchLine } from "./search-matches.mjs";
 import { readWorkspaceText } from "./workspace-text-read.mjs";
 import { captureReviewFile, sameReviewFile, applyReviewedChanges } from "./reviewed-files.mjs";
+import { SemanticProjectIndex } from "./semantic-index.mjs";
 
 const IGNORED = new Set([
   "node_modules",
@@ -33,6 +34,7 @@ let activeRoot = null;
 let navigationWorkspace = null;
 let watcher = null;
 let changeHandler = null;
+let semanticIndex = null;
 
 export function setChangeHandler(fn) {
   changeHandler = fn;
@@ -89,6 +91,7 @@ export async function openFolderAt(dir) {
   if (!stat.isDirectory()) throw new Error("That is not a folder.");
   const realRoot = await fs.realpath(root);
   activeRoot = root;
+  semanticIndex = new SemanticProjectIndex(root);
   navigationWorkspace = { root, realRoot };
   startWatch();
   return { root, name: path.basename(root) };
@@ -251,6 +254,12 @@ export async function listForAgent(dirPath) {
     .filter((entry) => !IGNORED.has(entry.name))
     .slice(0, 200)
     .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name));
+}
+
+export async function semanticSearch(query, limit = 8) {
+  if (!activeRoot) return { results: [], stats: { indexed: 0, reused: 0, removed: 0, limited: false } };
+  if (!semanticIndex || semanticIndex.root !== path.resolve(activeRoot)) semanticIndex = new SemanticProjectIndex(activeRoot);
+  return semanticIndex.search(query, limit);
 }
 
 export async function rankFiles(query, limit = 4) {

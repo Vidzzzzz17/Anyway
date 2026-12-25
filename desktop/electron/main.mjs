@@ -178,6 +178,7 @@ function registerIpc(win, agentSessions) {
     return snapshot;
   });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
+  handle("fs:semanticSearch", (query, limit) => files.semanticSearch(query, limit));
   handle("fs:projectGraph", async (event) => {
     if (event.sender !== win.webContents) throw new Error("Project analysis must come from the active Anyway window.");
     const workspace = files.getRoot();
