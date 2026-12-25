@@ -58,7 +58,7 @@ All new features must preserve and extend the existing Anyway UI/UX. Keep the cu
 **Current safety boundary:** the agent can inspect/search the workspace and prepare a reviewable proposal. The versioned permission policy allows workspace reads only by default; writes, terminal execution, network access, and Git writes are approval-gated. The agent does not yet execute those higher-impact actions autonomously. Applying edits remains an explicit user action.
 
 ### Phase 2 — Build and preview loop
-- [x] Add a dedicated Build preview surface inside the existing workspace and chat flow.
+- [x] Add a dedicated Build workflow entry that seeds the existing composer for a new app, plus a Build preview surface inside the workspace.
 - [x] Start, monitor, and stop a project dev server from the desktop app using its declared package-manager dev script.
 - [x] Embed the running app with reload and desktop/tablet/mobile viewport presets.
 - [x] Capture browser console messages and local dev-server output in the preview console.
