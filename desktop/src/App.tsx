@@ -33,6 +33,7 @@ import {
   type VerificationRecord,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
+import { WorkspaceHubDialog } from "./components/WorkspaceHubDialog";
 import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
@@ -138,6 +139,7 @@ export default function App() {
   const [verificationPlan, setVerificationPlan] = useState<VerificationPlan | null>(null);
   const [verifications, setVerifications] = useState<VerificationRecord[]>([]);
   const [blueprint, setBlueprint] = useState<ScaffoldBlueprint | null>(null);
+  const [hubOpen, setHubOpen] = useState(false);
   const [lastRequest, setLastRequest] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const liveCursor = useRef({ path: "", line: 1, column: 1 });
@@ -1776,6 +1778,7 @@ export default function App() {
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
               onOpenPreview={() => setSurface("preview")}
+              onOpenHub={() => setHubOpen(true)}
               onStartBuild={startBuildWorkflow}
               onSubmit={() => void submitAgent()}
               onCancel={cancelAgent}
@@ -2001,6 +2004,23 @@ export default function App() {
         type={newEntry ?? "file"}
         onClose={() => setNewEntry(null)}
         onCreate={createEntry}
+      />
+      <WorkspaceHubDialog
+        open={hubOpen}
+        rootName={root?.name ?? null}
+        activeSessionId={activeSessionId}
+        onClose={() => setHubOpen(false)}
+        onResumeTask={resumeAgentTask}
+        onOpenFolderAt={(dir) => void openRecentFolder(dir)}
+        onOpenReplaceProposal={(next) => {
+          setProposal(next);
+          setAgentPlan(next.plan);
+          setAgentSummary(next.summary);
+          setAgentPhase("review");
+          setSurface("editor");
+          setDiffState(proposalDiff(next.files[0]));
+        }}
+        onNotice={setNotice}
       />
       {notice ? (
         <div className="toast" role="status">

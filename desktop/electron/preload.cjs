@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld("anyway", {
     research: (payload) => invoke("workspace:research", payload),
     verificationPlan: (changedFiles) => invoke("workspace:verificationPlan", changedFiles),
     fixPrompt: (payload) => invoke("workspace:fixPrompt", payload),
+    rules: () => invoke("workspace:rules"),
+    replacePreview: (payload) => invoke("workspace:replacePreview", payload),
+    deployReadiness: () => invoke("workspace:deployReadiness"),
+    prHandoff: (payload) => invoke("workspace:prHandoff", payload),
+  },
+  worktrees: {
+    list: () => invoke("worktrees:list"),
+    create: (taskName, baseRef) => invoke("worktrees:create", taskName, baseRef),
+    remove: (worktreePath, force) => invoke("worktrees:remove", worktreePath, force),
   },
   git: {
     status: () => invoke("git:status"),

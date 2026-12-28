@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   History,
+  Layers,
   Loader2,
   Mic,
   Monitor,
@@ -79,6 +80,7 @@ type Props = {
   onOpenFolder: () => void;
   onOpenEditor: () => void;
   onOpenPreview: () => void;
+  onOpenHub: () => void;
   onStartBuild: () => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -201,9 +203,14 @@ export function ChatView(props: Props) {
             ) : null}
           </div>
           {props.rootName ? (
-            <button type="button" className="chip-button" onClick={props.onOpenPreview}>
-              <Monitor size={12} /> Preview
-            </button>
+            <>
+              <button type="button" className="chip-button" onClick={props.onOpenHub} title="Tasks, worktrees, replace preview, PR & deploy">
+                <Layers size={12} /> Hub
+              </button>
+              <button type="button" className="chip-button" onClick={props.onOpenPreview}>
+                <Monitor size={12} /> Preview
+              </button>
+            </>
           ) : null}
           {props.hasEditor ? (
             <button type="button" className="chip-button" onClick={props.onOpenEditor}>

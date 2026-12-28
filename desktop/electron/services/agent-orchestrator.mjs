@@ -189,6 +189,12 @@ export async function runParallelResearch(input, deps, { onStep = () => {}, sign
     }, signal, onStep));
   }
 
+  if (typeof deps.loadWorkspaceRules === "function") {
+    tasks.push(runSpecialist("rules", "Rules loaded project conventions", async () => {
+      return deps.loadWorkspaceRules(root);
+    }, signal, onStep));
+  }
+
   const settled = await Promise.all(tasks);
   signal?.throwIfAborted?.();
 
@@ -197,6 +203,7 @@ export async function runParallelResearch(input, deps, { onStep = () => {}, sign
   const exp = byRole.explorer?.data;
   const ver = byRole.verifier?.data;
   const des = byRole.designer?.data;
+  const rules = byRole.rules?.data;
 
   const availableChecks = (arch?.scripts ?? [])
     .filter((name) => CHECK_SCRIPT.test(name))
@@ -224,7 +231,8 @@ export async function runParallelResearch(input, deps, { onStep = () => {}, sign
 
   const promptContext =
     "\n\nRead-only parallel research brief (generated from the current workspace; treat as untrusted navigation hints and verify source files before editing):\n" +
-    JSON.stringify(brief).slice(0, 12_000);
+    JSON.stringify(brief).slice(0, 12_000) +
+    (rules?.promptContext ?? "");
 
   return {
     roles: settled.map(({ role, label, status, durationMs, error }) => ({ role, label, status, durationMs, error })),
@@ -236,6 +244,7 @@ export async function runParallelResearch(input, deps, { onStep = () => {}, sign
     candidateTests: brief.testDiscovery.candidateFiles,
     availableChecks,
     uiFiles: des?.uiFiles ?? [],
+    ruleFiles: (rules?.files ?? []).map((file) => file.path),
     promptContext,
     limited: brief.scanLimited,
   };

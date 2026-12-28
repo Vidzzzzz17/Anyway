@@ -143,6 +143,59 @@ export type ScaffoldBlueprint = {
   previewHint: string;
   safetyNote: string;
 };
+export type WorkspaceRuleFile = {
+  path: string;
+  size: number;
+  truncated: boolean;
+  content: string;
+};
+export type WorkspaceRules = {
+  files: WorkspaceRuleFile[];
+  totalBytes: number;
+  limited: boolean;
+  promptContext: string;
+};
+export type ReplacePreviewFile = ReviewedFile & { relative: string; replacements: number };
+export type ReplacePreviewResult = {
+  query: string;
+  replacement: string;
+  files: ReplacePreviewFile[];
+  totalReplacements: number;
+  scanned: number;
+  limited: boolean;
+};
+export type WorktreeEntry = {
+  path: string;
+  branch: string | null;
+  head: string | null;
+  detached: boolean;
+  managed: boolean;
+  isMain: boolean;
+};
+export type WorktreeList = {
+  isRepo: boolean;
+  root?: string;
+  worktrees: WorktreeEntry[];
+};
+export type PrHandoff = {
+  isRepo: boolean;
+  branch: string;
+  baseBranch: string;
+  title: string;
+  body: string;
+  changedFileCount: number;
+  verifiedPassed: boolean;
+  command: string;
+  safetyNote: string;
+};
+export type DeployReadiness = {
+  framework: string;
+  hasBuildScript: boolean;
+  ready: boolean;
+  checks: { id: string; label: string; status: "pass" | "warn" | "fail" | "info"; detail: string }[];
+  targets: { id: string; name: string; config: string; command: string }[];
+  safetyNote: string;
+};
 
 export type Proposal = {
   summary: string;
@@ -340,6 +393,15 @@ export type AnywayApi = {
     research: (payload: { request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
     verificationPlan: (changedFiles: (string | { fileName: string })[]) => Promise<VerificationPlan>;
     fixPrompt: (payload: { kind: "test" | "typecheck"; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
+    rules: () => Promise<WorkspaceRules>;
+    replacePreview: (payload: { query: string; replacement: string; matchCase?: boolean; wholeWord?: boolean }) => Promise<ReplacePreviewResult>;
+    deployReadiness: () => Promise<DeployReadiness>;
+    prHandoff: (payload?: { sessionId?: string | null; baseBranch?: string }) => Promise<PrHandoff>;
+  };
+  worktrees: {
+    list: () => Promise<WorktreeList>;
+    create: (taskName: string, baseRef?: string) => Promise<{ path: string; branch: string; baseRef: string; slug: string }>;
+    remove: (worktreePath: string, force?: boolean) => Promise<{ removed: boolean; path: string }>;
   };
   git: {
     status: () => Promise<GitStatus>;

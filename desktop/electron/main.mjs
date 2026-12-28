@@ -17,6 +17,11 @@ import { createTaskArtifactStore } from "./services/task-artifacts.mjs";
 import { buildStructuredPlan, runParallelResearch } from "./services/agent-orchestrator.mjs";
 import { buildChangeLedger, buildFailureFixRequest, buildVerificationPlan } from "./services/verification-plan.mjs";
 import { inspectWorkspace, planAppScaffold } from "./services/app-scaffold.mjs";
+import { createTaskWorktree, listWorktrees, removeTaskWorktree } from "./services/worktree-manager.mjs";
+import { loadWorkspaceRules } from "./services/workspace-rules.mjs";
+import { previewWorkspaceReplace } from "./services/workspace-replace.mjs";
+import { buildPrHandoff } from "./services/pr-handoff.mjs";
+import { checkDeployReadiness } from "./services/deploy-readiness.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
 import { buildProjectGraph } from "./services/project-graph.mjs";
 
@@ -209,6 +214,7 @@ function registerIpc(win, agentSessions, taskArtifacts) {
       getRoot: files.getRoot,
       buildProjectGraph,
       semanticSearch: (query, limit) => files.semanticSearch(query, limit),
+      loadWorkspaceRules,
     }, {
       onStep: (step) => send("ai:progress", { ...step, sessionId: payload?.sessionId ?? null }),
     });
@@ -222,6 +228,43 @@ function registerIpc(win, agentSessions, taskArtifacts) {
   handle("workspace:fixPrompt", (payload, event) => {
     if (event.sender !== win.webContents) throw new Error("Fix prompt generation must come from the active Anyway window.");
     return buildFailureFixRequest(payload ?? {});
+  });
+  handle("workspace:rules", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workspace rules are only available to the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) return { files: [], totalBytes: 0, limited: false, promptContext: "" };
+    return loadWorkspaceRules(workspace);
+  });
+  handle("workspace:replacePreview", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Replace preview must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before previewing replacements.");
+    return previewWorkspaceReplace(workspace, payload ?? {});
+  });
+  handle("workspace:deployReadiness", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Deploy audit must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before checking deploy readiness.");
+    return checkDeployReadiness(workspace);
+  });
+  handle("workspace:prHandoff", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("PR handoff must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    const session = payload?.sessionId ? await agentSessions.get(String(payload.sessionId)) : null;
+    const artifact = payload?.sessionId ? await taskArtifacts.get(String(payload.sessionId)) : null;
+    return buildPrHandoff({ workspace, session, artifact, baseBranch: payload?.baseBranch || "main" });
+  });
+  handle("worktrees:list", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree status is only available to the active Anyway window.");
+    return listWorktrees(files.getRoot());
+  });
+  handle("worktrees:create", async (taskName, baseRef, event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree creation must come from the active Anyway window.");
+    return createTaskWorktree(files.getRoot(), taskName, baseRef || "HEAD");
+  });
+  handle("worktrees:remove", async (worktreePath, force, event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree removal must come from the active Anyway window.");
+    return removeTaskWorktree(files.getRoot(), worktreePath, { force: force === true });
   });
   handle("ai:artifacts:get", (sessionId, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");

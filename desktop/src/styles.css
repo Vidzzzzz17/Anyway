@@ -3688,3 +3688,225 @@ button.status-item:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- workspace hub ---------- */
+
+.hub-dialog {
+  width: min(760px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--menu-shadow);
+  overflow: hidden;
+}
+
+.hub-head {
+  height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.hub-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-bright);
+  font-size: 13px;
+}
+
+.hub-root {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.hub-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--chrome);
+}
+
+.hub-tab {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.hub-tab.is-active {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--text-bright);
+}
+
+.hub-body {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+}
+
+.hub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hub-note,
+.hub-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.hub-inline-form {
+  display: flex;
+  gap: 8px;
+}
+
+.hub-inline-form input,
+.hub-form-grid input {
+  flex: 1;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--text-bright);
+  font-size: 12.5px;
+}
+
+.hub-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hub-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.hub-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hub-options button {
+  margin-left: auto;
+}
+
+.hub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.hub-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hub-row-title {
+  font-size: 12.5px;
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-row-meta {
+  font-size: 11px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.hub-block-head,
+.hub-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-bright);
+}
+
+.hub-block-actions,
+.hub-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hub-code {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.hub-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.hub-pill.is-pass { color: var(--green); background: var(--green-soft); }
+.hub-pill.is-fail { color: var(--red); background: var(--red-soft); }
+.hub-pill.is-warn { color: var(--yellow); }
+
+.hub-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
