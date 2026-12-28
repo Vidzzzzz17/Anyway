@@ -41,12 +41,117 @@ export type AgentSession = {
   error: string | null;
 };
 
+export type PlanStepStatus = "pending" | "in_progress" | "done" | "blocked" | "skipped";
+export type PlanStep = {
+  id: string;
+  title: string;
+  role: string;
+  status: PlanStepStatus;
+  files: string[];
+};
+export type ResearchRole = {
+  role: string;
+  label: string;
+  status: string;
+  durationMs: number;
+  error: string | null;
+};
+export type ParallelResearch = {
+  roles: ResearchRole[];
+  totalMs: number;
+  stack: string[];
+  summary: { files: number; localImports: number; unresolvedImports: number; packages: number; bytesRead?: number };
+  hotspots: { path: string; incoming: number; outgoing: number }[];
+  relevantFiles: { path: string; line: number; score: number; excerpt: string }[];
+  candidateTests: { path: string; line: number; excerpt: string }[];
+  availableChecks: string[];
+  uiFiles: { path: string; line: number; excerpt: string }[];
+  promptContext: string;
+  limited: boolean;
+};
+export type ChangeLedgerItem = {
+  fileName: string;
+  relative: string;
+  added: number;
+  removed: number;
+  status: "proposed" | "accepted" | "discarded" | "undone";
+};
+export type VerificationCheck = {
+  id: string;
+  kind: "test" | "typecheck" | "preview";
+  label: string;
+  reason: string;
+  requiresApproval: boolean;
+};
+export type VerificationPlan = {
+  changedFiles: string[];
+  matchedTests: string[];
+  checks: VerificationCheck[];
+  availableScripts: string[];
+  requiresPreview: boolean;
+};
+export type VerificationRecord = {
+  id: string;
+  kind: "test" | "typecheck" | "preview";
+  status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
+  exitCode: number | null;
+  summary: string;
+  outputTail: string;
+  locations: { relative: string; line: number; column: number }[];
+  recordedAt: string;
+};
+export type TaskArtifact = {
+  sessionId: string;
+  updatedAt: string;
+  plan: PlanStep[];
+  research: {
+    totalMs: number;
+    stack: string[];
+    summary: { files: number; localImports: number; unresolvedImports: number; packages: number };
+    roles: ResearchRole[];
+    candidateTests: string[];
+    availableChecks: string[];
+    limited: boolean;
+  } | null;
+  changes: ChangeLedgerItem[];
+  verifications: VerificationRecord[];
+  checkpoint: {
+    phase: string;
+    request: string;
+    mode: "Agent" | "Plan";
+    activeFile: string;
+    contextFiles: string[];
+    completedRoles: string[];
+    updatedAt: string;
+  } | null;
+};
+export type WorkspaceInspection = {
+  root: string;
+  empty: boolean;
+  stack: string;
+  hasDevScript: boolean;
+  packageManager: string | null;
+  entryFiles: string[];
+  canScaffoldStatic: boolean;
+};
+export type ScaffoldBlueprint = {
+  title: string;
+  stack: string;
+  emptyWorkspace: boolean;
+  hasDevScript: boolean;
+  files: { relativePath: string; content: string; reason: string; conflict: boolean }[];
+  previewHint: string;
+  safetyNote: string;
+};
+
 export type Proposal = {
   summary: string;
   plan: string[];
   files: ProposedFile[];
   model: string;
   sessionId?: string;
+  planSteps?: PlanStep[];
+  changeLedger?: ChangeLedgerItem[];
 };
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
@@ -229,6 +334,13 @@ export type AnywayApi = {
     projectGraph: () => Promise<ProjectGraph>;
     onChanged: (callback: () => void) => Unsubscribe;
   };
+  workspace: {
+    inspect: () => Promise<WorkspaceInspection>;
+    scaffoldPlan: (prompt: string) => Promise<ScaffoldBlueprint>;
+    research: (payload: { request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
+    verificationPlan: (changedFiles: (string | { fileName: string })[]) => Promise<VerificationPlan>;
+    fixPrompt: (payload: { kind: "test" | "typecheck"; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
+  };
   git: {
     status: () => Promise<GitStatus>;
     diff: (filePath: string, staged?: boolean) => Promise<{ diff: string; error?: string }>;
@@ -276,11 +388,19 @@ export type AnywayApi = {
       provider: AiProvider;
       model: string;
       focused?: FocusedEdit;
+      completedRoles?: string[];
     }) => Promise<ReviewedProposal>;
     cancel: () => Promise<{ cancelled: boolean }>;
     sessions: {
       list: (limit?: number) => Promise<AgentSession[]>;
       get: (id: string) => Promise<AgentSession | null>;
+    };
+    artifacts: {
+      get: (sessionId: string) => Promise<TaskArtifact | null>;
+      list: (limit?: number) => Promise<TaskArtifact[]>;
+      updatePlanStep: (sessionId: string, stepId: string, status: PlanStepStatus) => Promise<TaskArtifact | null>;
+      saveChanges: (sessionId: string, changes: ChangeLedgerItem[]) => Promise<TaskArtifact | null>;
+      recordVerification: (sessionId: string, entry: Omit<VerificationRecord, "id" | "recordedAt">) => Promise<TaskArtifact | null>;
     };
     onProgress: (callback: (step: AgentStep & { sessionId?: string | null }) => void) => Unsubscribe;
     complete: (payload: { requestId: string; prefix: string; suffix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;

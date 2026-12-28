@@ -44,6 +44,13 @@ contextBridge.exposeInMainWorld("anyway", {
     projectGraph: () => invoke("fs:projectGraph"),
     onChanged: (callback) => listen("fs:changed", callback),
   },
+  workspace: {
+    inspect: () => invoke("workspace:inspect"),
+    scaffoldPlan: (prompt) => invoke("workspace:scaffoldPlan", prompt),
+    research: (payload) => invoke("workspace:research", payload),
+    verificationPlan: (changedFiles) => invoke("workspace:verificationPlan", changedFiles),
+    fixPrompt: (payload) => invoke("workspace:fixPrompt", payload),
+  },
   git: {
     status: () => invoke("git:status"),
     diff: (filePath, staged) => invoke("git:diff", filePath, staged),
@@ -81,6 +88,13 @@ contextBridge.exposeInMainWorld("anyway", {
     sessions: {
       list: (limit = 30) => invoke("ai:sessions:list", limit),
       get: (id) => invoke("ai:sessions:get", id),
+    },
+    artifacts: {
+      get: (sessionId) => invoke("ai:artifacts:get", sessionId),
+      list: (limit = 30) => invoke("ai:artifacts:list", limit),
+      updatePlanStep: (sessionId, stepId, status) => invoke("ai:artifacts:updatePlanStep", sessionId, stepId, status),
+      saveChanges: (sessionId, changes) => invoke("ai:artifacts:saveChanges", sessionId, changes),
+      recordVerification: (sessionId, entry) => invoke("ai:artifacts:recordVerification", sessionId, entry),
     },
     test: (payload) => invoke("ai:test", payload),
     complete: (payload) => invoke("ai:complete", payload),

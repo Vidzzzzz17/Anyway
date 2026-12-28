@@ -13,6 +13,10 @@ import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 import { createAgentSessionStore } from "./services/agent-sessions.mjs";
+import { createTaskArtifactStore } from "./services/task-artifacts.mjs";
+import { buildStructuredPlan, runParallelResearch } from "./services/agent-orchestrator.mjs";
+import { buildChangeLedger, buildFailureFixRequest, buildVerificationPlan } from "./services/verification-plan.mjs";
+import { inspectWorkspace, planAppScaffold } from "./services/app-scaffold.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
 import { buildProjectGraph } from "./services/project-graph.mjs";
 
@@ -77,7 +81,7 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win, agentSessions) {
+function registerIpc(win, agentSessions, taskArtifacts) {
   const activeAgents = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
@@ -185,6 +189,60 @@ function registerIpc(win, agentSessions) {
     if (!workspace) throw new Error("Open a workspace before analyzing its project structure.");
     return buildProjectGraph(workspace);
   });
+  handle("workspace:inspect", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workspace inspection must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before inspecting it.");
+    return inspectWorkspace(workspace);
+  });
+  handle("workspace:scaffoldPlan", async (prompt, event) => {
+    if (event.sender !== win.webContents) throw new Error("App scaffolding must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open an empty or existing workspace folder first.");
+    return planAppScaffold(workspace, prompt);
+  });
+  handle("workspace:research", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Parallel research must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before running project research.");
+    return runParallelResearch(payload, {
+      getRoot: files.getRoot,
+      buildProjectGraph,
+      semanticSearch: (query, limit) => files.semanticSearch(query, limit),
+    }, {
+      onStep: (step) => send("ai:progress", { ...step, sessionId: payload?.sessionId ?? null }),
+    });
+  });
+  handle("workspace:verificationPlan", async (changedFiles, event) => {
+    if (event.sender !== win.webContents) throw new Error("Verification planning must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    const graph = workspace ? await buildProjectGraph(workspace).catch(() => null) : null;
+    return buildVerificationPlan({ changedFiles, graph, root: workspace ?? "" });
+  });
+  handle("workspace:fixPrompt", (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Fix prompt generation must come from the active Anyway window.");
+    return buildFailureFixRequest(payload ?? {});
+  });
+  handle("ai:artifacts:get", (sessionId, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.get(sessionId);
+  });
+  handle("ai:artifacts:list", (limit, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.list(limit);
+  });
+  handle("ai:artifacts:updatePlanStep", (sessionId, stepId, status, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.updatePlanStep(sessionId, stepId, status);
+  });
+  handle("ai:artifacts:saveChanges", (sessionId, changes, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.saveChanges(sessionId, changes);
+  });
+  handle("ai:artifacts:recordVerification", (sessionId, entry, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.recordVerification(sessionId, entry);
+  });
 
   handle("git:status", () => git.status());
   handle("git:diff", (filePath, staged) => git.diff(filePath, staged));
@@ -265,12 +323,37 @@ function registerIpc(win, agentSessions) {
         if (!event.sender.isDestroyed()) event.sender.send("ai:progress", { ...step, sessionId: session?.id ?? null });
       }, controller.signal);
       if (session) {
+        const root = files.getRoot() ?? "";
+        const structuredPlan = buildStructuredPlan(result.plan, (result.files ?? []).map((f) => f.fileName));
+        const changeLedger = buildChangeLedger(result.files ?? [], root, result.files?.length ? "proposed" : "accepted");
+        await taskArtifacts.savePlan(session.id, structuredPlan);
+        await taskArtifacts.saveChanges(session.id, changeLedger);
+        await taskArtifacts.saveCheckpoint(session.id, {
+          phase: result.files?.length ? "review" : "done",
+          request: payload?.request,
+          mode: payload?.mode,
+          activeFile: payload?.activeFile ?? "",
+          contextFiles: (payload?.files ?? []).map((f) => f.name),
+          completedRoles: payload?.completedRoles ?? [],
+        });
         await agentSessions.finish(session.id, result);
         result.sessionId = session.id;
+        result.planSteps = structuredPlan;
+        result.changeLedger = changeLedger;
       }
       return result;
     } catch (error) {
-      if (session) await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
+      if (session) {
+        await taskArtifacts.saveCheckpoint(session.id, {
+          phase: controller.signal.aborted ? "cancelled" : "failed",
+          request: payload?.request,
+          mode: payload?.mode,
+          activeFile: payload?.activeFile ?? "",
+          contextFiles: (payload?.files ?? []).map((f) => f.name),
+          completedRoles: payload?.completedRoles ?? [],
+        }).catch(() => {});
+        await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
+      }
       throw error;
     } finally {
       event.sender.off("destroyed", cancel);
@@ -335,9 +418,10 @@ app.whenReady().then(async () => {
     settings.setPreference({ theme: process.env.ANYWAY_SMOKE_THEME });
   }
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
+  const taskArtifacts = createTaskArtifactStore(app.getPath("userData"));
   await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow, agentSessions);
+  registerIpc(mainWindow, agentSessions, taskArtifacts);
 
   mainWindow.once("ready-to-show", () => {
     if (!isSmoke) mainWindow.show();

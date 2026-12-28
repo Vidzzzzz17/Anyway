@@ -3499,3 +3499,192 @@ button.status-item:hover {
   .preview-toolbar-actions { gap: 4px; }
   .preview-tool-button span:not(.preview-log-count) { display: none; }
 }
+
+/* ---------- unified agent research, plan, change ledger & verification ---------- */
+
+.research-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.research-strip-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.research-strip-meta {
+  color: var(--text-faint);
+}
+
+.research-strip-roles {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.research-role {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.research-role.is-done {
+  color: var(--green);
+  border-color: var(--border);
+}
+
+.research-role.is-unavailable {
+  color: var(--text-faint);
+}
+
+.ledger-delta {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  margin-right: 4px;
+}
+
+.delta-add {
+  color: var(--green);
+}
+
+.delta-del {
+  color: var(--red);
+}
+
+.plan-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.plan-step-toggle {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text-dim);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.plan-step-row.is-in_progress .plan-step-toggle {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.plan-step-row.is-done .plan-step-toggle {
+  border-color: var(--green);
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.plan-step-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-step-row.is-done .plan-step-title {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.plan-step-role {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.verify-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.verify-strip-label {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.verify-strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.verify-evidence {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  padding: 8px 10px;
+}
+
+.verify-evidence-head {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 6px;
+}
+
+.verify-evidence-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  padding: 2px 0;
+  color: var(--text-dim);
+}
+
+.verify-kind {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text);
+}
+
+.verify-status {
+  font-weight: 500;
+}
+
+.verify-evidence-row.is-passed .verify-status {
+  color: var(--green);
+}
+
+.verify-evidence-row.is-failed .verify-status,
+.verify-evidence-row.is-error .verify-status,
+.verify-evidence-row.is-timed-out .verify-status {
+  color: var(--red);
+}
+
+.verify-summary {
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

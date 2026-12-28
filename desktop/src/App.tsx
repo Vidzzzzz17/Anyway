@@ -23,7 +23,14 @@ import {
   type SymbolPosition,
   type Settings,
   type PreviewState,
-  type ProjectGraph,
+  type ChangeLedgerItem,
+  type ParallelResearch,
+  type PlanStep,
+  type PlanStepStatus,
+  type ProjectTestResult,
+  type ScaffoldBlueprint,
+  type VerificationPlan,
+  type VerificationRecord,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
@@ -124,6 +131,13 @@ export default function App() {
   const [agentResult, setAgentResult] = useState<string | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentSteps, setAgentSteps] = useState<string[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
+  const [researchSummary, setResearchSummary] = useState<ParallelResearch | null>(null);
+  const [changeLedger, setChangeLedger] = useState<ChangeLedgerItem[]>([]);
+  const [verificationPlan, setVerificationPlan] = useState<VerificationPlan | null>(null);
+  const [verifications, setVerifications] = useState<VerificationRecord[]>([]);
+  const [blueprint, setBlueprint] = useState<ScaffoldBlueprint | null>(null);
   const [lastRequest, setLastRequest] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const liveCursor = useRef({ path: "", line: 1, column: 1 });
@@ -245,12 +259,52 @@ export default function App() {
     }
   }, []);
 
-  const startBuildWorkflow = useCallback(() => {
+  const startBuildWorkflow = useCallback(async () => {
     setSurface("chat");
     setAgentMode("Agent");
+    const prompt = agentRequest.trim() || "Build a new application in this workspace.";
+    if (rootRef.current?.root) {
+      try {
+        const inspection = await api.workspace.inspect();
+        if (inspection.canScaffoldStatic) {
+          const plan = await api.workspace.scaffoldPlan(prompt);
+          setBlueprint(plan);
+          setNotice(`Starter blueprint ready for review (${plan.files.filter((file) => !file.conflict).length} new files).`);
+          return;
+        }
+      } catch {
+        /* fall back to seeding the composer for existing apps */
+      }
+    }
     setAgentRequest((previous) => previous.trim() ? previous : "Build a new application in this workspace. Requirements: ");
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
-  }, []);
+  }, [agentRequest]);
+
+  const togglePlanStep = useCallback((stepId: string, next: PlanStepStatus) => {
+    setPlanSteps((previous) => previous.map((step) => step.id === stepId ? { ...step, status: next } : step));
+    if (activeSessionId) {
+      void api.ai.artifacts.updatePlanStep(activeSessionId, stepId, next).catch(() => {});
+    }
+  }, [activeSessionId]);
+
+  const recordVerificationResult = useCallback((kind: "test" | "typecheck", result: ProjectTestResult) => {
+    const summary = result.status === "passed"
+      ? `Passed${result.exitCode !== null ? ` (exit ${result.exitCode})` : ""}`
+      : `${result.status}${result.locations.length ? ` · ${result.locations.length} location${result.locations.length === 1 ? "" : "s"}` : ""}`;
+    const entry: Omit<VerificationRecord, "id" | "recordedAt"> = {
+      kind,
+      status: result.status,
+      exitCode: result.exitCode,
+      summary,
+      outputTail: result.output.slice(-1_200),
+      locations: result.locations.slice(0, 8).map((loc) => ({ relative: loc.relative || loc.path, line: loc.line, column: loc.column })),
+    };
+    const optimistic: VerificationRecord = { ...entry, id: `${Date.now()}`, recordedAt: new Date().toISOString() };
+    setVerifications((previous) => [optimistic, ...previous].slice(0, 20));
+    if (activeSessionId) {
+      void api.ai.artifacts.recordVerification(activeSessionId, entry).catch(() => {});
+    }
+  }, [activeSessionId]);
 
   const addPreviewElementContext = useCallback((element: SelectedElement) => {
     const context = [
@@ -928,6 +982,10 @@ export default function App() {
     setAgentPlan(null);
     setAgentSummary(null);
     setAgentSteps([]);
+    setPlanSteps([]);
+    setResearchSummary(null);
+    setChangeLedger([]);
+    setVerificationPlan(null);
     setDiffState(null);
     const files: { name: string; content: string }[] = [];
     if (!focused) {
@@ -979,47 +1037,20 @@ export default function App() {
     try {
       if (agentRequestId.current !== id) return;
       let enrichedRequest = request;
+      let completedRoles: string[] = [];
       if (rootRef.current?.root && !focused) {
         try {
-          const graph: ProjectGraph = await api.fs.projectGraph();
+          const research = await api.workspace.research({
+            request,
+            activeFile: tab?.path ?? "",
+            files: files.map((file) => ({ name: file.name })),
+          });
           if (agentRequestId.current !== id) return;
-          const semantic = await api.fs.semanticSearch(request, 8);
-          if (agentRequestId.current !== id) return;
-            .filter((item) => item.relative.split("/").some((part) => ["test", "tests", "__tests__"].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(item.relative))
-            results: [],
-            stats: { indexed: 0, reused: 0, removed: 0, limited: false },
-          }));
-          if (agentRequestId.current !== id) return;
-          const testFiles = testIndex.results
-            .filter((item) => /(?:^|\\/)(?:__tests__|tests?)(?:\\/|$)|\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(item.relative))
-            .slice(0, 8)
-            .map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt }));
-          const availableChecks = (graph.manifest.scripts ?? [])
-            .filter((name) => /^(?:test|test:|check|check:|typecheck|lint|build|validate)/i.test(name))
-            .slice(0, 20);
-          const graphContext = {
-            workspace: graph.manifest.name ?? baseName(graph.nodes[0]?.id ?? rootRef.current?.name ?? "workspace"),
-            summary: graph.summary,
-            packageManager: graph.manifest.packageManager ?? null,
-            scripts: (graph.manifest.scripts ?? []).slice(0, 30),
-            packages: graph.packages.slice(0, 40),
-            dependencyHotspots: graph.hotspots.slice(0, 12),
-            relevantFiles: semantic.results.map((item) => ({ path: item.relative, line: item.line, excerpt: item.excerpt })),
-            testDiscovery: {
-              candidateFiles: testFiles,
-              availableChecks,
-              executionPolicy: "Discovery only. Do not run scripts; use the explicit review-before-run flow.",
-              indexRefresh: testIndex.stats,
-            },
-            indexRefresh: semantic.stats,
-            localImportEdges: graph.edges.filter((edge) => edge.kind === "imports").slice(0, 80),
-            unresolvedImports: graph.unresolved.slice(0, 20),
-            scanLimited: graph.limited,
-          };
-          enrichedRequest += "\\n\\nRead-only project structure context (generated from the current workspace; use as navigation hints and verify files before editing):\\n" + JSON.stringify(graphContext).slice(0, 12_000);
-          setAgentSteps((previous) => [...previous.slice(-5), `Mapped ${graph.summary.files} project files`]);
+          setResearchSummary(research);
+          completedRoles = research.roles.filter((role) => role.status === "done").map((role) => role.role);
+          enrichedRequest += research.promptContext;
         } catch (error) {
-          setNotice(`Project map unavailable; continuing with normal context. ${errorMessage(error)}`);
+          setNotice(`Project research unavailable; continuing with normal context. ${errorMessage(error)}`);
         }
       }
       const result = await api.ai.agent({
@@ -1029,9 +1060,20 @@ export default function App() {
         files,
         provider,
         model: modelId,
+        completedRoles,
         ...(focused ? { focused } : {}),
       });
       if (agentRequestId.current !== id) return;
+      if (result.sessionId) setActiveSessionId(result.sessionId);
+      setPlanSteps(result.planSteps ?? []);
+      setChangeLedger(result.changeLedger ?? []);
+      if (result.files.length > 0 && rootRef.current?.root) {
+        void api.workspace.verificationPlan(result.files.map((file) => file.fileName))
+          .then((plan) => { if (agentRequestId.current === id) setVerificationPlan(plan); })
+          .catch(() => {});
+      } else {
+        setVerificationPlan(null);
+      }
       if (result.files.length === 0) {
         setProposal(null);
         setAgentPlan(result.plan);
@@ -1101,6 +1143,13 @@ export default function App() {
         before: changes.find((change) => change.path === path)!.expected.content,
         after,
       })));
+      if (proposal.sessionId && changeLedger.length) {
+        const updatedLedger = changeLedger.map((item) =>
+          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "accepted" as const } : item,
+        );
+        setChangeLedger(updatedLedger);
+        void api.ai.artifacts.saveChanges(proposal.sessionId, updatedLedger).catch(() => {});
+      }
       setDiffState(null);
       setAgentPlan(null);
       setAgentSummary(null);
@@ -1122,7 +1171,7 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [proposal, refreshGit]);
+  }, [proposal, refreshGit, changeLedger]);
 
   const undoAccepted = useCallback(async () => {
     if (!lastApplied || proposalWriteInFlight.current) return;
@@ -1146,6 +1195,13 @@ export default function App() {
       );
       const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
       setLastApplied(remaining.length ? remaining : null);
+      if (activeSessionId && changeLedger.length) {
+        const updatedLedger = changeLedger.map((item) =>
+          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "undone" as const } : item,
+        );
+        setChangeLedger(updatedLedger);
+        void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
+      }
       setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
       if (failure) setNotice(failure);
       void refreshGit();
@@ -1154,17 +1210,22 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [lastApplied, refreshGit]);
+  }, [lastApplied, refreshGit, activeSessionId, changeLedger]);
 
   const discardProposal = useCallback(() => {
     if (proposalWriteInFlight.current) return;
+    if (activeSessionId && changeLedger.length) {
+      const updatedLedger = changeLedger.map((item) => ({ ...item, status: "discarded" as const }));
+      setChangeLedger(updatedLedger);
+      void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
+    }
     setProposal(null);
     setDiffState(null);
     setAgentPlan(null);
     setAgentSummary(null);
     setAgentPhase("done");
     setAgentResult("Proposal discarded. Files on disk are unchanged.");
-  }, []);
+  }, [activeSessionId, changeLedger]);
 
   const openProposalDiff = useCallback(
     (target?: string) => {
@@ -1176,6 +1237,27 @@ export default function App() {
     },
     [proposal],
   );
+
+  const applyBlueprint = useCallback(async (plan: ScaffoldBlueprint) => {
+    const folder = rootRef.current?.root;
+    if (!folder) return;
+    let created = 0;
+    try {
+      for (const file of plan.files) {
+        if (file.conflict) continue;
+        await api.fs.create(folder, file.relativePath, "file");
+        const separator = api.platform === "win32" ? "\\" : "/";
+        await api.fs.write(`${folder}${separator}${file.relativePath}`, file.content);
+        created++;
+      }
+      setBlueprint(null);
+      setNotice(created ? `Created ${created} starter file${created === 1 ? "" : "s"}.` : "No new files were created.");
+      await refreshExplorer();
+      void refreshGit();
+    } catch (error) {
+      setNotice(errorMessage(error));
+    }
+  }, [refreshExplorer, refreshGit]);
 
   const handleEditorChange = useCallback((value: string) => {
     setTabs((prev) => prev.map((tab) => (tab.path === activeRef.current ? { ...tab, content: value } : tab)));
@@ -1659,6 +1741,16 @@ export default function App() {
               onRequest={setAgentRequest}
               phase={agentPhase}
               plan={agentPlan}
+              planSteps={planSteps}
+              onTogglePlanStep={togglePlanStep}
+              research={researchSummary}
+              changeLedger={changeLedger}
+              verificationPlan={verificationPlan}
+              verifications={verifications}
+              onRunVerification={(kind) => setProjectTestOpen(kind)}
+              blueprint={blueprint}
+              onApplyBlueprint={(plan) => void applyBlueprint(plan)}
+              onDismissBlueprint={() => setBlueprint(null)}
               summary={agentSummary}
               steps={agentSteps}
               proposalFiles={proposal?.files ?? []}
@@ -1864,7 +1956,22 @@ export default function App() {
         onClose={() => setQuickOpen(false)}
       />
       {projectTestOpen ? (
-        <ProjectTestDialog kind={projectTestOpen} onClose={() => setProjectTestOpen(null)} onOpenFrame={async (frame: ProjectTestLocation) => {
+        <ProjectTestDialog
+          kind={projectTestOpen}
+          onClose={() => setProjectTestOpen(null)}
+          onResult={recordVerificationResult}
+          onFixFailure={(kind, result) => {
+            setProjectTestOpen(null);
+            void api.workspace.fixPrompt({ kind, result, originalRequest: lastRequest ?? "" })
+              .then((prompt) => {
+                setSurface("chat");
+                setAgentMode("Agent");
+                setAgentRequest(prompt);
+                requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
+              })
+              .catch((error) => setNotice(errorMessage(error)));
+          }}
+          onOpenFrame={async (frame: ProjectTestLocation) => {
           const tab = tabsRef.current.find((item) =>
             api.platform === "win32" ? item.path.toLowerCase() === frame.path.toLowerCase() : item.path === frame.path,
           );
