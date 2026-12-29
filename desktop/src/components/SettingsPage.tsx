@@ -18,13 +18,15 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { api, errorMessage, type AiProvider, type ModelCatalog, type ModelInfo, type Settings, type Theme } from "../bridge";
+import { api, errorMessage, type AiProvider, type ModelCatalog, type ModelInfo, type Settings, type Theme, type UpdateState } from "../bridge";
 
 type Section = "general" | "appearance" | "models" | "agents" | "source" | "about";
 
 type Props = {
   settings: Settings;
   catalog: ModelCatalog | null;
+  updateState: UpdateState | null;
+  onUpdateState: (state: UpdateState) => void;
   onClose: () => void;
   onChange: (settings: Settings) => void;
   onRefreshModels: () => Promise<void>;
@@ -43,7 +45,7 @@ const sections: { id: Section; label: string; icon: typeof SettingsIcon }[] = [
 ];
 
 function ProviderKeyForm(props: {
-  provider: "gateway" | "openrouter";
+  provider: "gateway" | "openrouter" | "groq" | "gemini";
   label: string;
   docsUrl: string;
   saved: boolean;
@@ -349,11 +351,11 @@ export function SettingsPage(props: Props) {
               {banner ? (
                 <div className="settings-banner">
                   <div>
-                    <strong>{props.catalog?.ollama.available ? "Free local models are ready" : "Connect a free model"}</strong>
+                    <strong>{props.catalog?.ollama.available || props.settings.groqKeySet || props.settings.geminiKeySet || props.settings.openrouterKeySet ? "Free models are ready" : "Connect a free model (no Ollama needed)"}</strong>
                     <p>
-                      {props.catalog?.ollama.available
-                        ? "Ollama is running. Pick an installed model, or use OpenRouter's free catalog with your own key."
-                        : "Start Ollama locally for keyless models, or add an OpenRouter key for free hosted models."}
+                      {props.catalog?.ollama.available || props.settings.groqKeySet || props.settings.geminiKeySet || props.settings.openrouterKeySet
+                        ? "You can switch freely between Groq, Google Gemini, OpenRouter :free, or local Ollama."
+                        : "Add a free Groq, Google Gemini, or OpenRouter key — no Ollama install or credit card required."}
                     </p>
                   </div>
                   <div className="settings-banner-actions">
@@ -479,7 +481,7 @@ export function SettingsPage(props: Props) {
                   </button>
                 </div>
                 <div className="settings-card">
-                  {(["ollama", "openrouter", "gateway"] as AiProvider[]).map((provider) => {
+                  {(["groq", "gemini", "openrouter", "ollama", "gateway"] as AiProvider[]).map((provider) => {
                     const providerInfo = props.catalog?.providers.find((item) => item.id === provider);
                     const list = modelsByProvider.get(provider) ?? [];
                     return (
@@ -567,11 +569,41 @@ export function SettingsPage(props: Props) {
               </div>
 
               <ProviderKeyForm
+                provider="groq"
+                label="Groq key (Free · no Ollama)"
+                docsUrl="https://console.groq.com/keys"
+                saved={props.settings.groqKeySet}
+                savedLabel="Ultra-fast free coding models"
+                placeholder="gsk_..."
+                model={props.settings.provider === "groq" ? selected : undefined}
+                message={note("groq") ?? null}
+                busy={busy}
+                onBusy={setBusy}
+                onMessage={setMessage("groq")}
+                onSettings={props.onChange}
+              />
+
+              <ProviderKeyForm
+                provider="gemini"
+                label="Google Gemini key (Free · no Ollama)"
+                docsUrl="https://aistudio.google.com/app/apikey"
+                saved={props.settings.geminiKeySet}
+                savedLabel="Free tier via Google AI Studio"
+                placeholder="AIza..."
+                model={props.settings.provider === "gemini" ? selected : undefined}
+                message={note("gemini") ?? null}
+                busy={busy}
+                onBusy={setBusy}
+                onMessage={setMessage("gemini")}
+                onSettings={props.onChange}
+              />
+
+              <ProviderKeyForm
                 provider="openrouter"
                 label="OpenRouter key"
                 docsUrl="https://openrouter.ai/keys"
                 saved={props.settings.openrouterKeySet}
-                savedLabel="Free hosted models"
+                savedLabel="Live :free hosted catalog"
                 placeholder="sk-or-v1-..."
                 model={props.settings.provider === "openrouter" ? selected : undefined}
                 message={note("openrouter") ?? null}
@@ -609,8 +641,10 @@ export function SettingsPage(props: Props) {
                         value={customProvider}
                         onChange={(event) => setCustomProvider(event.target.value as AiProvider)}
                       >
-                        <option value="ollama">Ollama</option>
+                        <option value="groq">Groq (Free)</option>
+                        <option value="gemini">Google Gemini (Free)</option>
                         <option value="openrouter">OpenRouter</option>
+                        <option value="ollama">Ollama</option>
                         <option value="gateway">Vercel AI Gateway</option>
                       </select>
                       <input
@@ -718,8 +752,63 @@ export function SettingsPage(props: Props) {
                   </div>
                   <div className="settings-row">
                     <div>
+                      <div className="settings-row-title">Auto-download updates</div>
+                      <div className="settings-row-note">Downloads and SHA-256 verifies new releases in the background. You still confirm before restarting.</div>
+                    </div>
+                    <Switch
+                      label="Auto-download updates"
+                      checked={props.settings.autoDownloadUpdates}
+                      onChange={(checked) => void apply({ autoDownloadUpdates: checked })}
+                    />
+                  </div>
+                  <div className="settings-row is-stacked">
+                    <div className="settings-row" style={{ padding: 0, border: "none" }}>
+                      <div>
+                        <div className="settings-row-title">Software updates</div>
+                        <div className="settings-row-note">
+                          {props.updateState?.message ?? "Checks GitHub Releases and verifies SHA-256 checksums before installing."}
+                        </div>
+                      </div>
+                      <div className="settings-row-actions">
+                        {props.updateState?.status === "downloaded" ? (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            onClick={() => void api.updates.install().catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            Install &amp; restart
+                          </button>
+                        ) : props.updateState?.status === "available" && props.updateState.assetUrl ? (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            onClick={() => void api.updates.download().then(props.onUpdateState).catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            Download v{props.updateState.latestVersion}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost-button"
+                            disabled={props.updateState?.status === "checking" || props.updateState?.status === "downloading"}
+                            onClick={() => void api.updates.check(false).then(props.onUpdateState).catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            {props.updateState?.status === "checking" ? <Loader2 size={13} className="spin" /> : null}
+                            {props.updateState?.status === "downloading" ? `Downloading ${props.updateState.progress}%` : "Check for updates"}
+                          </button>
+                        )}
+                        {props.updateState?.releaseUrl ? (
+                          <button type="button" className="link-button" onClick={() => void api.updates.openRelease().catch(() => {})}>
+                            Release <ExternalLink size={12} />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="settings-row">
+                    <div>
                       <div className="settings-row-title">AI SDK</div>
-                      <div className="settings-row-note">Vercel AI Gateway · OpenRouter · Ollama</div>
+                      <div className="settings-row-note">Groq · Google Gemini · OpenRouter · Ollama · Vercel AI Gateway</div>
                     </div>
                     <button type="button" className="link-button" onClick={() => void api.shell.openExternal("https://vercel.com/ai-gateway")}>
                       Docs <ExternalLink size={12} />

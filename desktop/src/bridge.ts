@@ -41,12 +41,232 @@ export type AgentSession = {
   error: string | null;
 };
 
+export type PlanStepStatus = "pending" | "in_progress" | "done" | "blocked" | "skipped";
+export type PlanStep = {
+  id: string;
+  title: string;
+  role: string;
+  status: PlanStepStatus;
+  files: string[];
+};
+export type ResearchRole = {
+  role: string;
+  label: string;
+  status: string;
+  durationMs: number;
+  error: string | null;
+};
+export type ParallelResearch = {
+  roles: ResearchRole[];
+  totalMs: number;
+  stack: string[];
+  summary: { files: number; localImports: number; unresolvedImports: number; packages: number; bytesRead?: number };
+  hotspots: { path: string; incoming: number; outgoing: number }[];
+  relevantFiles: { path: string; line: number; score: number; excerpt: string }[];
+  candidateTests: { path: string; line: number; excerpt: string }[];
+  availableChecks: string[];
+  uiFiles: { path: string; line: number; excerpt: string }[];
+  promptContext: string;
+  limited: boolean;
+};
+export type ChangeLedgerItem = {
+  fileName: string;
+  relative: string;
+  added: number;
+  removed: number;
+  status: "proposed" | "accepted" | "discarded" | "undone";
+};
+export type VerificationCheck = {
+  id: string;
+  kind: "test" | "typecheck" | "preview";
+  label: string;
+  reason: string;
+  requiresApproval: boolean;
+};
+export type VerificationPlan = {
+  changedFiles: string[];
+  matchedTests: string[];
+  checks: VerificationCheck[];
+  availableScripts: string[];
+  requiresPreview: boolean;
+};
+export type VerificationRecord = {
+  id: string;
+  kind: "test" | "typecheck" | "preview";
+  status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
+  exitCode: number | null;
+  summary: string;
+  outputTail: string;
+  locations: { relative: string; line: number; column: number }[];
+  recordedAt: string;
+};
+export type TaskArtifact = {
+  sessionId: string;
+  updatedAt: string;
+  plan: PlanStep[];
+  research: {
+    totalMs: number;
+    stack: string[];
+    summary: { files: number; localImports: number; unresolvedImports: number; packages: number };
+    roles: ResearchRole[];
+    candidateTests: string[];
+    availableChecks: string[];
+    limited: boolean;
+  } | null;
+  changes: ChangeLedgerItem[];
+  verifications: VerificationRecord[];
+  checkpoint: {
+    phase: string;
+    request: string;
+    mode: "Agent" | "Plan";
+    activeFile: string;
+    contextFiles: string[];
+    completedRoles: string[];
+    updatedAt: string;
+  } | null;
+};
+export type WorkspaceInspection = {
+  root: string;
+  empty: boolean;
+  stack: string;
+  hasDevScript: boolean;
+  packageManager: string | null;
+  entryFiles: string[];
+  canScaffoldStatic: boolean;
+};
+export type ScaffoldBlueprint = {
+  title: string;
+  stack: string;
+  emptyWorkspace: boolean;
+  hasDevScript: boolean;
+  files: { relativePath: string; content: string; reason: string; conflict: boolean }[];
+  previewHint: string;
+  safetyNote: string;
+};
+export type WorkspaceRuleFile = {
+  path: string;
+  size: number;
+  truncated: boolean;
+  content: string;
+};
+export type WorkspaceRules = {
+  files: WorkspaceRuleFile[];
+  totalBytes: number;
+  limited: boolean;
+  promptContext: string;
+};
+export type ReplacePreviewFile = ReviewedFile & { relative: string; replacements: number };
+export type ReplacePreviewResult = {
+  query: string;
+  replacement: string;
+  files: ReplacePreviewFile[];
+  totalReplacements: number;
+  scanned: number;
+  limited: boolean;
+};
+export type WorktreeEntry = {
+  path: string;
+  branch: string | null;
+  head: string | null;
+  detached: boolean;
+  managed: boolean;
+  isMain: boolean;
+};
+export type WorktreeList = {
+  isRepo: boolean;
+  root?: string;
+  worktrees: WorktreeEntry[];
+};
+export type PrHandoff = {
+  isRepo: boolean;
+  branch: string;
+  baseBranch: string;
+  title: string;
+  body: string;
+  changedFileCount: number;
+  verifiedPassed: boolean;
+  command: string;
+  safetyNote: string;
+};
+export type DeployReadiness = {
+  framework: string;
+  hasBuildScript: boolean;
+  ready: boolean;
+  checks: { id: string; label: string; status: "pass" | "warn" | "fail" | "info"; detail: string }[];
+  targets: { id: string; name: string; config: string; command: string }[];
+  safetyNote: string;
+};
+
+export type ReviewAuditFinding = {
+  ruleId: string;
+  severity: "high" | "medium" | "low" | "info";
+  label: string;
+  file: string;
+  line: number;
+  excerpt: string;
+  note: string;
+};
+export type ReviewAudit = {
+  passed: boolean;
+  counts: { high: number; medium: number; low: number; total: number };
+  touchedTests: number;
+  findings: ReviewAuditFinding[];
+  summary: string;
+};
+export type IssueBrief = {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  labels: string[];
+  acceptanceCriteria: string[];
+  suggestedBranch: string;
+  prompt: string;
+};
+export type DesignToken = {
+  name: string;
+  value: string;
+  isColor: boolean;
+  source: string;
+};
+export type DesignTokenScan = {
+  files: string[];
+  tokens: DesignToken[];
+  colors: DesignToken[];
+  hasDarkTheme: boolean;
+  promptContext: string;
+};
+export type WorkflowEntry = {
+  id: string;
+  command: string;
+  name: string;
+  category: string;
+  description: string;
+  prompt: string;
+  source: string;
+};
+export type TaskQueueItem = {
+  id: string;
+  title: string;
+  prompt: string;
+  source: string;
+  branch: string | null;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Proposal = {
   summary: string;
   plan: string[];
   files: ProposedFile[];
   model: string;
   sessionId?: string;
+  planSteps?: PlanStep[];
+  changeLedger?: ChangeLedgerItem[];
+  reviewAudit?: ReviewAudit | null;
 };
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
@@ -85,12 +305,25 @@ export type SearchResult = { path: string; relative: string; line: number; colum
 export type SearchOptions = { matchCase: boolean; wholeWord: boolean };
 
 export type RankedFile = { path: string; relative: string; score: number };
+export type SemanticSearchResult = { path: string; relative: string; score: number; line: number; excerpt: string };
+export type SemanticSearchResponse = { results: SemanticSearchResult[]; stats: { indexed: number; reused: number; removed: number; limited: boolean } };
+export type ProjectGraph = {
+  generatedAt: string;
+  limited: boolean;
+  summary: { files: number; localImports: number; externalImports: number; unresolvedImports: number; packages: number; bytesRead: number };
+  manifest: { name?: string | null; packageManager?: string | null; scripts?: string[]; dependencies?: string[] };
+  nodes: { id: string; kind: string; hash: string; size: number }[];
+  edges: { from: string; to: string; kind: string }[];
+  unresolved: { from: string; specifier: string }[];
+  hotspots: { path: string; incoming: number; outgoing: number }[];
+  packages: string[];
+};
 
 export type FocusedEdit = { filePath: string; from: number; to: number; document: string };
 export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
-export type AiProvider = "ollama" | "openrouter" | "gateway";
+export type AiProvider = "ollama" | "openrouter" | "groq" | "gemini" | "gateway";
 
 export type ModelInfo = {
   id: string;
@@ -118,6 +351,8 @@ export type ModelCatalog = {
 export type Settings = {
   apiKeySet: boolean;
   openrouterKeySet: boolean;
+  groqKeySet: boolean;
+  geminiKeySet: boolean;
   provider: AiProvider;
   model: string;
   theme: Theme;
@@ -125,12 +360,63 @@ export type Settings = {
   fontSize: number;
   defaultMode: "Agent" | "Plan";
   autoOpenFolder: boolean;
+  autoDownloadUpdates: boolean;
   recentFolders: string[];
   lastFolder: string | null;
   version: string;
 };
 
 export type AppInfo = { version: string; platform: string; isPackaged: boolean };
+
+export type UpdateState = {
+  status: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "error";
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseName: string | null;
+  releaseUrl: string | null;
+  notes: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSize: number | null;
+  expectedSha256: string | null;
+  verifiedSha256: string | null;
+  downloadedPath: string | null;
+  progress: number;
+  checkedAt: string | null;
+  message: string | null;
+};
+export type McpPreset = {
+  id: string;
+  name: string;
+  transport: "http" | "stdio";
+  url: string;
+  command: string;
+  args: string[];
+  note: string;
+};
+export type McpTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+export type McpConnector = {
+  id: string;
+  name: string;
+  transport: "http" | "stdio";
+  url: string;
+  command: string;
+  args: string[];
+  hasToken: boolean;
+  status: "disconnected" | "connected" | "error";
+  error: string | null;
+  serverInfo: { name?: string; version?: string } | null;
+  tools: McpTool[];
+  updatedAt: string;
+};
+export type McpToolResult = {
+  isError: boolean;
+  output: string;
+};
 
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
@@ -212,7 +498,35 @@ export type AnywayApi = {
     }>;
     readSymbolTarget: (filePath: string) => Promise<FileRead>;
     rank: (query: string, limit?: number) => Promise<RankedFile[]>;
+    semanticSearch: (query: string, limit?: number) => Promise<SemanticSearchResponse>;
+    projectGraph: () => Promise<ProjectGraph>;
     onChanged: (callback: () => void) => Unsubscribe;
+  };
+  workspace: {
+    inspect: () => Promise<WorkspaceInspection>;
+    scaffoldPlan: (prompt: string) => Promise<ScaffoldBlueprint>;
+    research: (payload: { request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
+    verificationPlan: (changedFiles: (string | { fileName: string })[]) => Promise<VerificationPlan>;
+    fixPrompt: (payload: { kind: "test" | "typecheck"; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
+    rules: () => Promise<WorkspaceRules>;
+    replacePreview: (payload: { query: string; replacement: string; matchCase?: boolean; wholeWord?: boolean }) => Promise<ReplacePreviewResult>;
+    deployReadiness: () => Promise<DeployReadiness>;
+    prHandoff: (payload?: { sessionId?: string | null; baseBranch?: string }) => Promise<PrHandoff>;
+    designTokens: () => Promise<DesignTokenScan>;
+    workflows: () => Promise<WorkflowEntry[]>;
+    importIssue: (reference: string) => Promise<IssueBrief>;
+    auditReview: (files: { fileName: string; before: { content: string }; content: string }[]) => Promise<ReviewAudit>;
+  };
+  queue: {
+    list: () => Promise<TaskQueueItem[]>;
+    add: (input: { title?: string; prompt: string; source?: string; branch?: string | null }) => Promise<TaskQueueItem>;
+    updateStatus: (id: string, status: TaskQueueItem["status"]) => Promise<TaskQueueItem | null>;
+    remove: (id: string) => Promise<boolean>;
+  };
+  worktrees: {
+    list: () => Promise<WorktreeList>;
+    create: (taskName: string, baseRef?: string) => Promise<{ path: string; branch: string; baseRef: string; slug: string }>;
+    remove: (worktreePath: string, force?: boolean) => Promise<{ removed: boolean; path: string }>;
   };
   git: {
     status: () => Promise<GitStatus>;
@@ -261,11 +575,19 @@ export type AnywayApi = {
       provider: AiProvider;
       model: string;
       focused?: FocusedEdit;
+      completedRoles?: string[];
     }) => Promise<ReviewedProposal>;
     cancel: () => Promise<{ cancelled: boolean }>;
     sessions: {
       list: (limit?: number) => Promise<AgentSession[]>;
       get: (id: string) => Promise<AgentSession | null>;
+    };
+    artifacts: {
+      get: (sessionId: string) => Promise<TaskArtifact | null>;
+      list: (limit?: number) => Promise<TaskArtifact[]>;
+      updatePlanStep: (sessionId: string, stepId: string, status: PlanStepStatus) => Promise<TaskArtifact | null>;
+      saveChanges: (sessionId: string, changes: ChangeLedgerItem[]) => Promise<TaskArtifact | null>;
+      recordVerification: (sessionId: string, entry: Omit<VerificationRecord, "id" | "recordedAt">) => Promise<TaskArtifact | null>;
     };
     onProgress: (callback: (step: AgentStep & { sessionId?: string | null }) => void) => Unsubscribe;
     complete: (payload: { requestId: string; prefix: string; suffix: string; filePath: string; provider: AiProvider; model: string }) => Promise<{ completion: string }>;
@@ -282,11 +604,29 @@ export type AnywayApi = {
     get: () => Promise<Settings>;
     setKey: (provider: AiProvider, key: string) => Promise<Settings>;
     clearKey: (provider: AiProvider) => Promise<Settings>;
-    setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder">>) => Promise<Settings>;
+    setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder" | "autoDownloadUpdates">>) => Promise<Settings>;
   };
   shell: {
     openExternal: (url: string) => Promise<void>;
     showItemInFolder: (target: string) => Promise<boolean>;
+  };
+  updates: {
+    status: () => Promise<UpdateState>;
+    check: (includePrerelease?: boolean) => Promise<UpdateState>;
+    download: () => Promise<UpdateState>;
+    install: () => Promise<{ launched: boolean; path: string }>;
+    openRelease: () => Promise<void>;
+    onEvent: (callback: (state: UpdateState) => void) => Unsubscribe;
+  };
+  mcp: {
+    presets: () => Promise<McpPreset[]>;
+    list: () => Promise<McpConnector[]>;
+    add: (input: { name: string; transport: "http" | "stdio"; url?: string; command?: string; args?: string[] | string; token?: string }) => Promise<McpConnector>;
+    remove: (id: string) => Promise<boolean>;
+    connect: (id: string) => Promise<McpConnector>;
+    disconnect: (id: string) => Promise<McpConnector | null>;
+    callTool: (id: string, toolName: string, args?: Record<string, unknown>) => Promise<McpToolResult>;
+    toolSummary: () => Promise<{ id: string; server: string; tools: { name: string; description: string }[] }[]>;
   };
 };
 

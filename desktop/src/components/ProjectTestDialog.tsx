@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type ProjectTestPreview, type ProjectTestResult, type ProjectTestLocation } from "../bridge";
 
-export function ProjectTestDialog({ kind, onClose, onOpenFrame }: {
+export function ProjectTestDialog({ kind, onClose, onOpenFrame, onResult, onFixFailure }: {
   kind: "test" | "typecheck";
   onClose: () => void;
   onOpenFrame: (frame: ProjectTestLocation) => Promise<void>;
+  onResult?: (kind: "test" | "typecheck", result: ProjectTestResult) => void;
+  onFixFailure?: (kind: "test" | "typecheck", result: ProjectTestResult) => void;
 }) {
   const label = kind === "typecheck" ? "typecheck" : "test";
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,7 +46,9 @@ export function ProjectTestDialog({ kind, onClose, onOpenFrame }: {
     setBusy(true);
     const { token } = preview;
     try {
-      setResult(await api.projectTest.run(token));
+      const outcome = await api.projectTest.run(token);
+      setResult(outcome);
+      onResult?.(kind, outcome);
     } catch (error) {
       setError(errorMessage(error));
     } finally {
@@ -141,6 +145,9 @@ export function ProjectTestDialog({ kind, onClose, onOpenFrame }: {
           )}
           {preview && !busy ? (
             <button type="button" className="primary-button" onClick={() => void run()}>Run npm {label}</button>
+          ) : null}
+          {!loading && !busy && !preview && result && result.status !== "passed" && onFixFailure ? (
+            <button type="button" className="ghost-button" onClick={() => onFixFailure(kind, result)}>Fix failures</button>
           ) : null}
           {!loading && !busy && !preview ? (
             <button type="button" className="primary-button" onClick={() => setReview((value) => value + 1)}>Review another run</button>

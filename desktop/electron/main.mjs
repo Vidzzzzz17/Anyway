@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, dialog, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, dialog, shell, safeStorage } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,24 @@ import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
 import { createAgentSessionStore } from "./services/agent-sessions.mjs";
+import { createTaskArtifactStore } from "./services/task-artifacts.mjs";
+import { buildStructuredPlan, runParallelResearch } from "./services/agent-orchestrator.mjs";
+import { buildChangeLedger, buildFailureFixRequest, buildVerificationPlan } from "./services/verification-plan.mjs";
+import { inspectWorkspace, planAppScaffold } from "./services/app-scaffold.mjs";
+import { createTaskWorktree, listWorktrees, removeTaskWorktree } from "./services/worktree-manager.mjs";
+import { loadWorkspaceRules } from "./services/workspace-rules.mjs";
+import { previewWorkspaceReplace } from "./services/workspace-replace.mjs";
+import { buildPrHandoff } from "./services/pr-handoff.mjs";
+import { checkDeployReadiness } from "./services/deploy-readiness.mjs";
+import { AutoUpdater } from "./services/auto-updater.mjs";
+import { importGitHubIssue } from "./services/issue-task.mjs";
+import { auditProposedChanges } from "./services/review-audit.mjs";
+import { extractDesignTokens } from "./services/ui-tokens.mjs";
+import { listWorkflows } from "./services/workflows.mjs";
+import { createTaskQueueStore } from "./services/task-queue.mjs";
+import { createMcpConnectorManager } from "./services/mcp-connectors.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
+import { buildProjectGraph } from "./services/project-graph.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmoke = process.env.ANYWAY_SMOKE === "1";
@@ -76,7 +93,7 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win, agentSessions) {
+function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp) {
   const activeAgents = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
@@ -177,6 +194,140 @@ function registerIpc(win, agentSessions) {
     return snapshot;
   });
   handle("fs:rank", (query, limit) => files.rankFiles(query, limit));
+  handle("fs:semanticSearch", (query, limit) => files.semanticSearch(query, limit));
+  handle("fs:projectGraph", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Project analysis must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before analyzing its project structure.");
+    return buildProjectGraph(workspace);
+  });
+  handle("workspace:inspect", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workspace inspection must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before inspecting it.");
+    return inspectWorkspace(workspace);
+  });
+  handle("workspace:scaffoldPlan", async (prompt, event) => {
+    if (event.sender !== win.webContents) throw new Error("App scaffolding must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open an empty or existing workspace folder first.");
+    return planAppScaffold(workspace, prompt);
+  });
+  handle("workspace:research", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Parallel research must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before running project research.");
+    return runParallelResearch(payload, {
+      getRoot: files.getRoot,
+      buildProjectGraph,
+      semanticSearch: (query, limit) => files.semanticSearch(query, limit),
+      loadWorkspaceRules,
+      extractDesignTokens,
+    }, {
+      onStep: (step) => send("ai:progress", { ...step, sessionId: payload?.sessionId ?? null }),
+    });
+  });
+  handle("workspace:verificationPlan", async (changedFiles, event) => {
+    if (event.sender !== win.webContents) throw new Error("Verification planning must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    const graph = workspace ? await buildProjectGraph(workspace).catch(() => null) : null;
+    return buildVerificationPlan({ changedFiles, graph, root: workspace ?? "" });
+  });
+  handle("workspace:fixPrompt", (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Fix prompt generation must come from the active Anyway window.");
+    return buildFailureFixRequest(payload ?? {});
+  });
+  handle("workspace:rules", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workspace rules are only available to the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) return { files: [], totalBytes: 0, limited: false, promptContext: "" };
+    return loadWorkspaceRules(workspace);
+  });
+  handle("workspace:replacePreview", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("Replace preview must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before previewing replacements.");
+    return previewWorkspaceReplace(workspace, payload ?? {});
+  });
+  handle("workspace:deployReadiness", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Deploy audit must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) throw new Error("Open a workspace before checking deploy readiness.");
+    return checkDeployReadiness(workspace);
+  });
+  handle("workspace:prHandoff", async (payload, event) => {
+    if (event.sender !== win.webContents) throw new Error("PR handoff must come from the active Anyway window.");
+    const workspace = files.getRoot();
+    const session = payload?.sessionId ? await agentSessions.get(String(payload.sessionId)) : null;
+    const artifact = payload?.sessionId ? await taskArtifacts.get(String(payload.sessionId)) : null;
+    return buildPrHandoff({ workspace, session, artifact, baseBranch: payload?.baseBranch || "main" });
+  });
+  handle("worktrees:list", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree status is only available to the active Anyway window.");
+    return listWorktrees(files.getRoot());
+  });
+  handle("worktrees:create", async (taskName, baseRef, event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree creation must come from the active Anyway window.");
+    return createTaskWorktree(files.getRoot(), taskName, baseRef || "HEAD");
+  });
+  handle("worktrees:remove", async (worktreePath, force, event) => {
+    if (event.sender !== win.webContents) throw new Error("Worktree removal must come from the active Anyway window.");
+    return removeTaskWorktree(files.getRoot(), worktreePath, { force: force === true });
+  });
+  handle("issue:import", async (reference, event) => {
+    if (event.sender !== win.webContents) throw new Error("Issue import must come from the active Anyway window.");
+    return importGitHubIssue(reference);
+  });
+  handle("review:audit", (proposedFiles, event) => {
+    if (event.sender !== win.webContents) throw new Error("Review audit must come from the active Anyway window.");
+    return auditProposedChanges(proposedFiles, files.getRoot() ?? "");
+  });
+  handle("workspace:designTokens", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Design tokens are only available to the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) return { files: [], tokens: [], colors: [], hasDarkTheme: false, promptContext: "" };
+    return extractDesignTokens(workspace);
+  });
+  handle("workspace:workflows", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workflows are only available to the active Anyway window.");
+    return listWorkflows(files.getRoot());
+  });
+  handle("queue:list", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue is only available to the active Anyway window.");
+    return taskQueue.list();
+  });
+  handle("queue:add", (input, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.add(input);
+  });
+  handle("queue:updateStatus", (id, status, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.updateStatus(String(id ?? ""), String(status ?? ""));
+  });
+  handle("queue:remove", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.remove(String(id ?? ""));
+  });
+  handle("ai:artifacts:get", (sessionId, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.get(sessionId);
+  });
+  handle("ai:artifacts:list", (limit, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.list(limit);
+  });
+  handle("ai:artifacts:updatePlanStep", (sessionId, stepId, status, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.updatePlanStep(sessionId, stepId, status);
+  });
+  handle("ai:artifacts:saveChanges", (sessionId, changes, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.saveChanges(sessionId, changes);
+  });
+  handle("ai:artifacts:recordVerification", (sessionId, entry, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
+    return taskArtifacts.recordVerification(sessionId, entry);
+  });
 
   handle("git:status", () => git.status());
   handle("git:diff", (filePath, staged) => git.diff(filePath, staged));
@@ -257,12 +408,39 @@ function registerIpc(win, agentSessions) {
         if (!event.sender.isDestroyed()) event.sender.send("ai:progress", { ...step, sessionId: session?.id ?? null });
       }, controller.signal);
       if (session) {
+        const root = files.getRoot() ?? "";
+        const structuredPlan = buildStructuredPlan(result.plan, (result.files ?? []).map((f) => f.fileName));
+        const changeLedger = buildChangeLedger(result.files ?? [], root, result.files?.length ? "proposed" : "accepted");
+        const reviewAudit = result.files?.length ? auditProposedChanges(result.files, root) : null;
+        await taskArtifacts.savePlan(session.id, structuredPlan);
+        await taskArtifacts.saveChanges(session.id, changeLedger);
+        await taskArtifacts.saveCheckpoint(session.id, {
+          phase: result.files?.length ? "review" : "done",
+          request: payload?.request,
+          mode: payload?.mode,
+          activeFile: payload?.activeFile ?? "",
+          contextFiles: (payload?.files ?? []).map((f) => f.name),
+          completedRoles: payload?.completedRoles ?? [],
+        });
         await agentSessions.finish(session.id, result);
         result.sessionId = session.id;
+        result.planSteps = structuredPlan;
+        result.changeLedger = changeLedger;
+        result.reviewAudit = reviewAudit;
       }
       return result;
     } catch (error) {
-      if (session) await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
+      if (session) {
+        await taskArtifacts.saveCheckpoint(session.id, {
+          phase: controller.signal.aborted ? "cancelled" : "failed",
+          request: payload?.request,
+          mode: payload?.mode,
+          activeFile: payload?.activeFile ?? "",
+          contextFiles: (payload?.files ?? []).map((f) => f.name),
+          completedRoles: payload?.completedRoles ?? [],
+        }).catch(() => {});
+        await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
+      }
       throw error;
     } finally {
       event.sender.off("destroyed", cancel);
@@ -313,6 +491,66 @@ function registerIpc(win, agentSessions) {
     shell.showItemInFolder(target);
     return true;
   });
+
+  const unsubscribeUpdates = updater.subscribe((state) => {
+    send("update:event", state);
+  });
+  win.once("closed", () => unsubscribeUpdates());
+  handle("update:status", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update status is only available to the active Anyway window.");
+    return updater.snapshot();
+  });
+  handle("update:check", (includePrerelease, event) => {
+    if (event.sender !== win.webContents) throw new Error("Update checks must come from the active Anyway window.");
+    return updater.check({ includePrerelease: includePrerelease === true });
+  });
+  handle("update:download", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update downloads must come from the active Anyway window.");
+    return updater.download();
+  });
+  handle("update:install", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update installation must come from the active Anyway window.");
+    return updater.install();
+  });
+  handle("update:openRelease", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Release links must come from the active Anyway window.");
+    const url = updater.snapshot().releaseUrl;
+    if (!url || !/^https:\/\/github\.com\//.test(url)) throw new Error("No GitHub release URL is available.");
+    return shell.openExternal(url);
+  });
+
+  handle("mcp:presets", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP presets are only available to the active Anyway window.");
+    return mcp.presets();
+  });
+  handle("mcp:list", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connectors are only available to the active Anyway window.");
+    return mcp.list();
+  });
+  handle("mcp:add", (input, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connector edits must come from the active Anyway window.");
+    return mcp.add(input);
+  });
+  handle("mcp:remove", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connector edits must come from the active Anyway window.");
+    return mcp.remove(String(id ?? ""));
+  });
+  handle("mcp:connect", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connections must come from the active Anyway window.");
+    return mcp.connect(String(id ?? ""));
+  });
+  handle("mcp:disconnect", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connections must come from the active Anyway window.");
+    return mcp.disconnect(String(id ?? ""));
+  });
+  handle("mcp:callTool", (id, toolName, args, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP tool calls must come from the active Anyway window.");
+    return mcp.callTool(String(id ?? ""), String(toolName ?? ""), args);
+  });
+  handle("mcp:toolSummary", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP status is only available to the active Anyway window.");
+    return mcp.connectedToolSummary();
+  });
 }
 
 app.whenReady().then(async () => {
@@ -327,9 +565,46 @@ app.whenReady().then(async () => {
     settings.setPreference({ theme: process.env.ANYWAY_SMOKE_THEME });
   }
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
+  const taskArtifacts = createTaskArtifactStore(app.getPath("userData"));
+  const taskQueue = createTaskQueueStore(app.getPath("userData"));
+  const mcp = createMcpConnectorManager({
+    directory: app.getPath("userData"),
+    getRoot: files.getRoot,
+    encrypt: (secret) => {
+      if (!safeStorage.isEncryptionAvailable()) {
+        throw new Error("Windows credential encryption is unavailable on this machine.");
+      }
+      return safeStorage.encryptString(secret).toString("base64");
+    },
+    decrypt: (encoded) => {
+      try {
+        return safeStorage.decryptString(Buffer.from(encoded, "base64"));
+      } catch {
+        return "";
+      }
+    },
+  });
+  app.on("before-quit", () => mcp.disposeAll());
+  const updater = new AutoUpdater({
+    currentVersion: app.getVersion(),
+    downloadDir: path.join(app.getPath("userData"), "updates"),
+    launchInstaller: async (filePath, platform) => {
+      const error = await shell.openPath(filePath);
+      if (error) throw new Error(`Could not launch the installer: ${error}`);
+      if (platform === "win32") setTimeout(() => app.quit(), 400);
+    },
+  });
   await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow, agentSessions);
+  registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue, mcp);
+  if (app.isPackaged && !isSmoke) {
+    setTimeout(async () => {
+      const checked = await updater.check({ includePrerelease: false });
+      if (checked.status === "available" && checked.assetUrl && settings.publicSettings().autoDownloadUpdates !== false) {
+        await updater.download();
+      }
+    }, 8_000).unref?.();
+  }
 
   mainWindow.once("ready-to-show", () => {
     if (!isSmoke) mainWindow.show();

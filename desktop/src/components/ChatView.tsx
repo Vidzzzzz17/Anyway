@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   History,
+  Layers,
   Loader2,
   Mic,
   Monitor,
@@ -19,7 +20,20 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, type AgentSession, type ModelInfo, type ProposedFile } from "../bridge";
+import {
+  api,
+  type AgentSession,
+  type ChangeLedgerItem,
+  type ModelInfo,
+  type ParallelResearch,
+  type PlanStep,
+  type PlanStepStatus,
+  type ProposedFile,
+  type ReviewAudit,
+  type ScaffoldBlueprint,
+  type VerificationPlan,
+  type VerificationRecord,
+} from "../bridge";
 
 type Phase = "idle" | "thinking" | "review" | "done";
 
@@ -32,6 +46,17 @@ type Props = {
   onRequest: (value: string) => void;
   phase: Phase;
   plan: string[] | null;
+  planSteps: PlanStep[];
+  onTogglePlanStep: (stepId: string, next: PlanStepStatus) => void;
+  research: ParallelResearch | null;
+  changeLedger: ChangeLedgerItem[];
+  reviewAudit: ReviewAudit | null;
+  verificationPlan: VerificationPlan | null;
+  verifications: VerificationRecord[];
+  onRunVerification: (kind: "test" | "typecheck") => void;
+  blueprint: ScaffoldBlueprint | null;
+  onApplyBlueprint: (blueprint: ScaffoldBlueprint) => void;
+  onDismissBlueprint: () => void;
   summary: string | null;
   steps: string[];
   proposalFiles: ProposedFile[];
@@ -57,6 +82,7 @@ type Props = {
   onOpenFolder: () => void;
   onOpenEditor: () => void;
   onOpenPreview: () => void;
+  onOpenHub: () => void;
   onStartBuild: () => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -67,7 +93,9 @@ type Props = {
 };
 
 function providerLabel(provider: string) {
-  if (provider === "openrouter") return "OpenRouter";
+  if (provider === "groq") return "Groq · Free";
+  if (provider === "gemini") return "Google Gemini · Free";
+  if (provider === "openrouter") return "OpenRouter · Free";
   if (provider === "gateway") return "Vercel AI Gateway";
   return "Ollama · local";
 }
@@ -179,9 +207,14 @@ export function ChatView(props: Props) {
             ) : null}
           </div>
           {props.rootName ? (
-            <button type="button" className="chip-button" onClick={props.onOpenPreview}>
-              <Monitor size={12} /> Preview
-            </button>
+            <>
+              <button type="button" className="chip-button" onClick={props.onOpenHub} title="Tasks, worktrees, replace preview, PR & deploy">
+                <Layers size={12} /> Hub
+              </button>
+              <button type="button" className="chip-button" onClick={props.onOpenPreview}>
+                <Monitor size={12} /> Preview
+              </button>
+            </>
           ) : null}
           {props.hasEditor ? (
             <button type="button" className="chip-button" onClick={props.onOpenEditor}>
@@ -240,6 +273,56 @@ export function ChatView(props: Props) {
 
             {props.errorText ? <div className="agent-error">{props.errorText}</div> : null}
 
+            {props.research && props.research.roles.length > 0 ? (
+              <div className="research-strip" aria-label="Parallel research summary">
+                <span className="research-strip-label">
+                  {props.research.roles.filter((r) => r.status === "done").length}/{props.research.roles.length} specialists · {props.research.totalMs}ms
+                </span>
+                {props.research.stack.length ? (
+                  <span className="research-strip-meta">{props.research.stack.join(", ")}</span>
+                ) : null}
+                <span className="research-strip-roles">
+                  {props.research.roles.map((role) => (
+                    <span key={role.role} className={`research-role is-${role.status}`} title={role.error || `${role.label} (${role.durationMs}ms)`}>
+                      {role.role}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            ) : null}
+
+            {props.blueprint ? (
+              <div className="agent-card">
+                <div className="agent-card-head">
+                  <Sparkles size={15} />
+                  <span>Starter blueprint: {props.blueprint.title}</span>
+                  <span className="agent-file-pill">{props.blueprint.stack}</span>
+                </div>
+                <p className="agent-summary">{props.blueprint.safetyNote}</p>
+                <div className="agent-file-list">
+                  {props.blueprint.files.map((file) => (
+                    <div className="agent-file-row" key={file.relativePath}>
+                      <FileText size={14} />
+                      <span className="agent-file-name">{file.relativePath}</span>
+                      <span className="agent-file-dir">{file.conflict ? "Exists — skipped" : file.reason}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="agent-card-actions">
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={props.blueprint.files.every((file) => file.conflict)}
+                    onClick={() => props.onApplyBlueprint(props.blueprint!)}
+                  >
+                    <Check size={14} />
+                    Create {props.blueprint.files.filter((file) => !file.conflict).length} file{props.blueprint.files.filter((file) => !file.conflict).length === 1 ? "" : "s"}
+                  </button>
+                  <button type="button" className="ghost-button" onClick={props.onDismissBlueprint}>Dismiss</button>
+                </div>
+              </div>
+            ) : null}
+
             {props.phase === "review" && props.plan ? (
               <div className="agent-card">
                 <div className="agent-card-head">
@@ -258,11 +341,18 @@ export function ChatView(props: Props) {
                       const rel = relative(file.fileName);
                       const name = rel.split(/[\\/]/).pop() ?? rel;
                       const dir = rel.slice(0, Math.max(0, rel.length - name.length)).replace(/[\\/]$/, "");
+                      const ledger = props.changeLedger.find((item) => item.fileName === file.fileName);
                       return (
                         <div className="agent-file-row" key={file.fileName}>
                           <FileText size={14} />
                           <span className="agent-file-name">{name}</span>
                           <span className="agent-file-dir">{dir}</span>
+                          {ledger ? (
+                            <span className="ledger-delta" aria-label={`${ledger.added} added, ${ledger.removed} removed`}>
+                              <span className="delta-add">+{ledger.added}</span>
+                              <span className="delta-del">-{ledger.removed}</span>
+                            </span>
+                          ) : null}
                           <button type="button" className="text-button" onClick={() => props.onOpenDiff(file.fileName)}>
                             Review
                           </button>
@@ -272,13 +362,64 @@ export function ChatView(props: Props) {
                   </div>
                 ) : null}
                 <ol className="agent-plan">
-                  {props.plan.map((step, index) => (
-                    <li key={index}>
-                      <span className="step-index">{index + 1}</span>
-                      <span>{step}</span>
-                    </li>
-                  ))}
+                  {(props.planSteps.length ? props.planSteps : props.plan.map((title, index) => ({ id: `step-${index + 1}`, title, role: "builder", status: "pending" as PlanStepStatus, files: [] }))).map((step, index) => {
+                    const nextStatus: PlanStepStatus = step.status === "done" ? "pending" : step.status === "in_progress" ? "done" : "in_progress";
+                    return (
+                      <li key={step.id} className={`plan-step-row is-${step.status}`}>
+                        <button
+                          type="button"
+                          className="plan-step-toggle"
+                          onClick={() => props.onTogglePlanStep(step.id, nextStatus)}
+                          title={`Mark step ${nextStatus}`}
+                        >
+                          {step.status === "done" ? <Check size={11} /> : index + 1}
+                        </button>
+                        <span className="plan-step-title">{step.title}</span>
+                        <span className="plan-step-role">{step.role}</span>
+                      </li>
+                    );
+                  })}
                 </ol>
+                {props.reviewAudit ? (
+                  <div className={`audit-strip is-${props.reviewAudit.passed ? "pass" : "fail"}`} aria-label="Static safety audit">
+                    <div className="audit-strip-head">
+                      <strong>Static safety audit</strong>
+                      <span>{props.reviewAudit.summary}</span>
+                    </div>
+                    {props.reviewAudit.touchedTests > 0 ? (
+                      <div className="audit-note">Touches {props.reviewAudit.touchedTests} test file{props.reviewAudit.touchedTests === 1 ? "" : "s"} — confirm assertions are not weakened.</div>
+                    ) : null}
+                    {props.reviewAudit.findings.slice(0, 5).map((finding, index) => (
+                      <div className="audit-finding" key={`${finding.ruleId}-${index}`}>
+                        <span className={`hub-pill is-${finding.severity === "high" ? "fail" : finding.severity === "medium" ? "warn" : "info"}`}>{finding.severity}</span>
+                        <span>{finding.label}</span>
+                        <span className="audit-loc">{finding.file}:{finding.line}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {props.verificationPlan && props.verificationPlan.checks.length > 0 ? (
+                  <div className="verify-strip">
+                    <span className="verify-strip-label">Suggested checks</span>
+                    <div className="verify-strip-actions">
+                      {props.verificationPlan.checks.map((check) => {
+                        if (check.kind === "preview") {
+                          return (
+                            <button key={check.id} type="button" className="chip-button" onClick={props.onOpenPreview} title={check.reason}>
+                              <Monitor size={12} /> {check.label}
+                            </button>
+                          );
+                        }
+                        const kind = check.kind;
+                        return (
+                          <button key={check.id} type="button" className="chip-button" onClick={() => props.onRunVerification(kind)} title={check.reason}>
+                            {check.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="agent-card-actions">
                   <button type="button" className="primary-button" onClick={props.onAccept}>
                     <Check size={14} />
@@ -295,10 +436,28 @@ export function ChatView(props: Props) {
               </div>
             ) : null}
 
+            {props.verifications.length > 0 ? (
+              <div className="verify-evidence" aria-label="Observed verification evidence">
+                <div className="verify-evidence-head">Observed verification</div>
+                {props.verifications.slice(0, 4).map((record) => (
+                  <div key={record.id} className={`verify-evidence-row is-${record.status}`}>
+                    <span className="verify-kind">{record.kind}</span>
+                    <span className="verify-status">{record.status}{record.exitCode !== null ? ` (${record.exitCode})` : ""}</span>
+                    <span className="verify-summary">{record.summary}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {props.phase === "done" && props.resultText ? (
               <div className="agent-result">
                 <Check size={15} />
                 <span>{props.resultText}</span>
+                {props.verificationPlan?.checks.filter((check) => check.kind !== "preview").map((check) => (
+                  <button key={check.id} type="button" className="text-button" onClick={() => props.onRunVerification(check.kind as "test" | "typecheck")}>
+                    Review {check.kind}…
+                  </button>
+                ))}
                 {props.canUndo ? (
                   <button type="button" className="text-button agent-undo" onClick={props.onUndo}>
                     Undo

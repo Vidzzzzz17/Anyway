@@ -8,27 +8,50 @@ import { focusedEdit, focusedEditResponseSchema } from "./focused-edit.mjs";
 import { prepareAgentChanges } from "./agent-changes.mjs";
 import { sanitizeTabCompletion } from "./tab-completion.mjs";
 import { assertAgentPermission } from "./agent-permissions.mjs";
+import {
+  FREE_CLOUD_MODELS,
+  OPENAI_COMPAT_PROVIDERS,
+  OPENROUTER_URL,
+  buildCompatRequestInit,
+  isOpenAiCompatProvider,
+  normalizeOpenRouterFreeModels,
+} from "./free-models.mjs";
 
 const GATEWAY_MODEL = "openai/gpt-5.3-codex";
-const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
 export const PROVIDERS = [
+  {
+    id: "groq",
+    name: "Groq",
+    subtitle: "Free hosted · no Ollama needed",
+    requiresKey: true,
+    docsUrl: "https://console.groq.com/keys",
+    hint: "No credit card required. Ultra-fast free tier for open coding models.",
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    subtitle: "Free hosted · no Ollama needed",
+    requiresKey: true,
+    docsUrl: "https://aistudio.google.com/app/apikey",
+    hint: "Free Google AI Studio key for Gemini Flash models. Encrypted locally with DPAPI.",
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    subtitle: "Free hosted · live :free catalog",
+    requiresKey: true,
+    docsUrl: "https://openrouter.ai/keys",
+    hint: "Refreshes live :free models automatically. Shares a daily free request limit.",
+  },
   {
     id: "ollama",
     name: "Ollama",
     subtitle: "Free models running on this PC",
     requiresKey: false,
     docsUrl: "https://ollama.com/download",
-    hint: "Install Ollama, then run `ollama pull qwen2.5-coder:7b`.",
-  },
-  {
-    id: "openrouter",
-    name: "OpenRouter",
-    subtitle: "Free hosted models",
-    requiresKey: true,
-    docsUrl: "https://openrouter.ai/keys",
-    hint: "Free model IDs end in :free and share a daily request limit.",
+    hint: "Optional local setup: install Ollama, then run `ollama pull qwen2.5-coder:7b`.",
   },
   {
     id: "gateway",
@@ -41,6 +64,7 @@ export const PROVIDERS = [
 ];
 
 export const MODEL_CATALOG = [
+  ...FREE_CLOUD_MODELS,
   {
     id: "qwen2.5-coder:7b",
     name: "Qwen2.5 Coder 7B",
@@ -70,41 +94,6 @@ export const MODEL_CATALOG = [
     note: "Larger local coding model",
   },
   {
-    id: "qwen/qwen3-coder:free",
-    name: "Qwen3 Coder",
-    provider: "openrouter",
-    free: true,
-    note: "Free on OpenRouter",
-  },
-  {
-    id: "deepseek/deepseek-r1:free",
-    name: "DeepSeek R1",
-    provider: "openrouter",
-    free: true,
-    note: "Free on OpenRouter",
-  },
-  {
-    id: "z-ai/glm-4.5-air:free",
-    name: "GLM 4.5 Air",
-    provider: "openrouter",
-    free: true,
-    note: "Free on OpenRouter",
-  },
-  {
-    id: "moonshotai/kimi-k2:free",
-    name: "Kimi K2",
-    provider: "openrouter",
-    free: true,
-    note: "Free on OpenRouter",
-  },
-  {
-    id: "meta-llama/llama-3.3-70b-instruct:free",
-    name: "Llama 3.3 70B",
-    provider: "openrouter",
-    free: true,
-    note: "Free on OpenRouter",
-  },
-  {
     id: GATEWAY_MODEL,
     name: "GPT-5.3 Codex",
     provider: "gateway",
@@ -115,7 +104,7 @@ export const MODEL_CATALOG = [
 
 const inputSchema = z
   .object({
-    request: z.string().trim().min(8).max(1_200),
+    request: z.string().trim().min(8).max(16_000),
     mode: z.enum(["Agent", "Plan"]),
     activeFile: z.string().max(400),
     files: z
@@ -252,12 +241,12 @@ function parseProposal(text, input) {
 function describeError(error, provider) {
   const message = String(error?.message ?? error ?? "");
   if (/401|403|unauthorized|invalid api key|authentication|user not found/i.test(message)) {
-    if (provider === "openrouter") return "Your OpenRouter key was rejected. Update it in Settings.";
+    if (isOpenAiCompatProvider(provider)) return `Your ${OPENAI_COMPAT_PROVIDERS[provider].label} key was rejected. Update it in Settings.`;
     return "Your AI Gateway key was rejected. Update it in Settings.";
   }
   if (/429|rate limit|quota/i.test(message)) {
-    if (provider === "openrouter")
-      return "OpenRouter is rate limiting free models right now. Try again shortly or pick another free model.";
+    if (isOpenAiCompatProvider(provider))
+      return `${OPENAI_COMPAT_PROVIDERS[provider].label} is rate limiting free models right now. Try again shortly or pick another free model.`;
     return "The AI provider is rate limiting requests. Try again shortly.";
   }
   if (/ECONNREFUSED|ENOTFOUND|fetch failed|network|timed out/i.test(message)) {
@@ -310,11 +299,12 @@ async function viaGateway(input, model) {
   return { ...output, fileName: input.activeFile };
 }
 
-async function viaOpenRouter(input, model) {
-  const apiKey = getProviderKey("openrouter");
-  if (!apiKey) throw new Error("Add your OpenRouter key in Settings to use free hosted models.");
+async function viaOpenAiCompat(provider, input, model) {
+  const apiKey = getProviderKey(provider);
+  const config = OPENAI_COMPAT_PROVIDERS[provider];
+  if (!config) throw new Error("Unsupported AI provider.");
   const body = {
-    model: model || "qwen/qwen3-coder:free",
+    model: model || config.defaultModel,
     messages: [
       { role: "system", content: systemPrompt(input.mode, input.files.length > 0) },
       { role: "user", content: userPrompt(input) },
@@ -325,27 +315,13 @@ async function viaOpenRouter(input, model) {
   };
   let result;
   try {
-    result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "Anyway",
-      },
-      body: JSON.stringify(body),
-    });
+    const req = buildCompatRequestInit(provider, apiKey, body);
+    result = await fetchJson(req.url, req.init);
   } catch (error) {
     if (!/response_format|json mode|structured/i.test(String(error?.message ?? error))) throw error;
     delete body.response_format;
-    result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "Anyway",
-      },
-      body: JSON.stringify(body),
-    });
+    const req = buildCompatRequestInit(provider, apiKey, body);
+    result = await fetchJson(req.url, req.init);
   }
   const text = result?.choices?.[0]?.message?.content;
   return parseProposal(text, input);
@@ -389,9 +365,19 @@ export async function models() {
     installed = [];
   }
   const installedSet = new Set(installed.map((name) => name.toLowerCase()));
+  let liveOpenRouter = [];
+  try {
+    const raw = await fetchJson(`${OPENROUTER_URL}/models`, { method: "GET" }, 3_500);
+    liveOpenRouter = normalizeOpenRouterFreeModels(raw, 10);
+  } catch {
+    liveOpenRouter = [];
+  }
   const catalog = MODEL_CATALOG.filter(
-    (model) => model.provider !== "ollama" || installedSet.has(model.id.toLowerCase()),
+    (model) =>
+      (model.provider !== "ollama" || installedSet.has(model.id.toLowerCase())) &&
+      (model.provider !== "openrouter" || liveOpenRouter.length === 0),
   ).map((model) => ({ ...model }));
+  if (liveOpenRouter.length > 0) catalog.push(...liveOpenRouter);
   for (const name of installed) {
     if (!catalog.some((model) => model.id === name)) {
       catalog.push({ id: name, name, provider: "ollama", free: true, note: "Installed locally" });
@@ -407,7 +393,7 @@ export async function propose(payload) {
 
   try {
     let output;
-    if (provider === "openrouter") output = await viaOpenRouter(input, model);
+    if (isOpenAiCompatProvider(provider)) output = await viaOpenAiCompat(provider, input, model);
     else if (provider === "ollama") {
       try {
         output = await viaOllama(input, model);
@@ -485,11 +471,11 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
     if (singleCall && finishReason === "length") throw new Error("The model ran out of room for the focused edit. Select less code and try again.");
     return text;
   }
-  if (provider === "openrouter") {
-    const apiKey = getProviderKey("openrouter");
-    if (!apiKey) throw new Error("Add your OpenRouter key in Settings to use free hosted models.");
+  if (isOpenAiCompatProvider(provider)) {
+    const apiKey = getProviderKey(provider);
+    const config = OPENAI_COMPAT_PROVIDERS[provider];
     const body = {
-      model: model || "qwen/qwen3-coder:free",
+      model: model || config.defaultModel,
       messages: [
         { role: "system", content: system },
         { role: "user", content: prompt },
@@ -498,28 +484,15 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
       max_tokens: singleCall ? 3_072 : 2_048,
       response_format: { type: "json_object" },
     };
-    const headers = {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "X-Title": "Anyway",
-    };
     let result;
     try {
-      result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal,
-      }, 75_000);
+      const req = buildCompatRequestInit(provider, apiKey, body, signal);
+      result = await fetchJson(req.url, req.init, 75_000);
     } catch (error) {
       if (singleCall || !/response_format|json mode|structured/i.test(String(error?.message ?? error))) throw error;
       delete body.response_format;
-      result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal,
-      }, 75_000);
+      const req = buildCompatRequestInit(provider, apiKey, body, signal);
+      result = await fetchJson(req.url, req.init, 75_000);
     }
     if (singleCall && result?.choices?.[0]?.finish_reason === "length") throw new Error("The model ran out of room for the focused edit. Select less code and try again.");
     return result?.choices?.[0]?.message?.content;
@@ -546,7 +519,7 @@ async function chatStep(provider, model, system, prompt, singleCall = false, sig
 
 export async function agentPropose(payload, onStep = () => {}, cancellationSignal) {
   if (payload?.focused !== undefined) {
-    const provider = z.enum(["ollama", "openrouter", "gateway"]).parse(payload.provider);
+    const provider = z.enum(["ollama", "openrouter", "groq", "gemini", "gateway"]).parse(payload.provider);
     const model = z.string().min(1).max(256).parse(payload.model);
     await onStep({ kind: "note", label: "Focused edit · one model request" });
     return focusedEdit({ ...payload, model }, {
@@ -728,23 +701,25 @@ export async function complete(payload, cancelled) {
         maxOutputTokens: 120,
       });
       text = result.text;
-    } else if (provider === "openrouter") {
-      const apiKey = getProviderKey("openrouter");
+    } else if (isOpenAiCompatProvider(provider)) {
+      const apiKey = getProviderKey(provider);
       if (!apiKey) return { completion: "" };
-      const result = await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-        method: "POST",
-        signal,
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Anyway" },
-        body: JSON.stringify({
-          model: model || "qwen/qwen3-coder:free",
+      const config = OPENAI_COMPAT_PROVIDERS[provider];
+      const req = buildCompatRequestInit(
+        provider,
+        apiKey,
+        {
+          model: model || config.defaultModel,
           messages: [
             { role: "system", content: system },
             { role: "user", content: user },
           ],
           temperature: 0,
           max_tokens: 120,
-        }),
-      }, timeoutMs);
+        },
+        signal,
+      );
+      const result = await fetchJson(req.url, req.init, timeoutMs);
       text = result?.choices?.[0]?.message?.content ?? "";
     } else {
       const url = publicSettings().ollamaUrl || DEFAULT_OLLAMA_URL;
@@ -789,20 +764,17 @@ export async function test(payload) {
       });
       return { ok: true, model: GATEWAY_MODEL };
     }
-    if (provider === "openrouter") {
-      const apiKey = key || getProviderKey("openrouter");
-      if (!apiKey) throw new Error("Enter an OpenRouter key first.");
-      const chosen = model || "qwen/qwen3-coder:free";
-      const body = {
+    if (isOpenAiCompatProvider(provider)) {
+      const config = OPENAI_COMPAT_PROVIDERS[provider];
+      const apiKey = key || getProviderKey(provider);
+      if (!apiKey) throw new Error(`Enter a ${config.label} key first.`);
+      const chosen = model || config.defaultModel;
+      const req = buildCompatRequestInit(provider, apiKey, {
         model: chosen,
         messages: [{ role: "user", content: "Reply with the single word: OK" }],
         max_tokens: 8,
-      };
-      await fetchJson(`${OPENROUTER_URL}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Anyway" },
-        body: JSON.stringify(body),
-      }, 30_000);
+      });
+      await fetchJson(req.url, req.init, 30_000);
       return { ok: true, model: chosen };
     }
     if (provider === "ollama") {

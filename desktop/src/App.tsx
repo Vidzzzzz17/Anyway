@@ -22,9 +22,19 @@ import {
   type ProjectTestLocation,
   type SymbolPosition,
   type Settings,
+  type UpdateState,
   type PreviewState,
+  type ChangeLedgerItem,
+  type ParallelResearch,
+  type PlanStep,
+  type PlanStepStatus,
+  type ProjectTestResult,
+  type ScaffoldBlueprint,
+  type VerificationPlan,
+  type VerificationRecord,
 } from "./bridge";
 import { ChatView } from "./components/ChatView";
+import { WorkspaceHubDialog } from "./components/WorkspaceHubDialog";
 import { PreviewPanel, type SelectedElement } from "./components/PreviewPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { SymbolNavigation, type SymbolPanel } from "./components/SymbolNavigation";
@@ -71,9 +81,11 @@ function resolveModel(catalog: ModelCatalog | null, settings: Settings | null): 
   const sameProvider = models.find((model) => model.provider === settings.provider);
   if (sameProvider) return sameProvider;
   const readyFallback = models.find((model) => {
+    if (model.provider === "groq") return settings.groqKeySet;
+    if (model.provider === "gemini") return settings.geminiKeySet;
     if (model.provider === "openrouter") return settings.openrouterKeySet;
     if (model.provider === "gateway") return settings.apiKeySet;
-    return true;
+    return !!catalog?.ollama.available;
   });
   if (readyFallback) return readyFallback;
   return {
@@ -123,6 +135,15 @@ export default function App() {
   const [agentResult, setAgentResult] = useState<string | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentSteps, setAgentSteps] = useState<string[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
+  const [researchSummary, setResearchSummary] = useState<ParallelResearch | null>(null);
+  const [changeLedger, setChangeLedger] = useState<ChangeLedgerItem[]>([]);
+  const [reviewAudit, setReviewAudit] = useState<ReviewedProposal["reviewAudit"]>(null);
+  const [verificationPlan, setVerificationPlan] = useState<VerificationPlan | null>(null);
+  const [verifications, setVerifications] = useState<VerificationRecord[]>([]);
+  const [blueprint, setBlueprint] = useState<ScaffoldBlueprint | null>(null);
+  const [hubOpen, setHubOpen] = useState(false);
   const [lastRequest, setLastRequest] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const liveCursor = useRef({ path: "", line: 1, column: 1 });
@@ -144,6 +165,7 @@ export default function App() {
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [newEntry, setNewEntry] = useState<"file" | "dir" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -175,6 +197,8 @@ export default function App() {
     if (selectedModel.provider === "ollama") {
       return !!catalog?.ollama.available && !!catalog.models.some((model) => model.provider === "ollama" && model.id === selectedModel.id);
     }
+    if (selectedModel.provider === "groq") return settings.groqKeySet;
+    if (selectedModel.provider === "gemini") return settings.geminiKeySet;
     if (selectedModel.provider === "openrouter") return settings.openrouterKeySet;
     return settings.apiKeySet;
   }, [catalog, settings, selectedModel]);
@@ -182,12 +206,14 @@ export default function App() {
   const providerNote = useMemo(() => {
     if (!selectedModel) return null;
     if (selectedModel.provider === "ollama") {
-      if (!catalog?.ollama.available) return "Ollama isn't running. Start it or choose a hosted model.";
+      if (!catalog?.ollama.available) return "Ollama isn't running. Start it or add a free Groq/Gemini/OpenRouter key.";
       if (!catalog.models.some((model) => model.provider === "ollama" && model.id === selectedModel.id))
         return "This Ollama model isn't installed. Pull it or choose an installed one.";
       return null;
     }
-    if (selectedModel.provider === "openrouter") return "Add an OpenRouter key to use free hosted models.";
+    if (selectedModel.provider === "groq") return "Add a free Groq key (no Ollama or card needed) to run ultra-fast models.";
+    if (selectedModel.provider === "gemini") return "Add a free Google AI Studio key (no Ollama needed) to use Gemini.";
+    if (selectedModel.provider === "openrouter") return "Add an OpenRouter key to use live :free hosted models.";
     if (selectedModel.provider === "gateway") return "Add a Vercel AI Gateway key to use this model.";
     return null;
   }, [catalog, selectedModel]);
@@ -202,6 +228,12 @@ export default function App() {
   }, [catalog, settings, selectedModel]);
 
   useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
+
+  useEffect(() => {
+    const unsub = api.updates.onEvent((next) => setUpdateState(next));
+    void api.updates.status().then(setUpdateState).catch(() => {});
+    return unsub;
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -244,12 +276,52 @@ export default function App() {
     }
   }, []);
 
-  const startBuildWorkflow = useCallback(() => {
+  const startBuildWorkflow = useCallback(async () => {
     setSurface("chat");
     setAgentMode("Agent");
+    const prompt = agentRequest.trim() || "Build a new application in this workspace.";
+    if (rootRef.current?.root) {
+      try {
+        const inspection = await api.workspace.inspect();
+        if (inspection.canScaffoldStatic) {
+          const plan = await api.workspace.scaffoldPlan(prompt);
+          setBlueprint(plan);
+          setNotice(`Starter blueprint ready for review (${plan.files.filter((file) => !file.conflict).length} new files).`);
+          return;
+        }
+      } catch {
+        /* fall back to seeding the composer for existing apps */
+      }
+    }
     setAgentRequest((previous) => previous.trim() ? previous : "Build a new application in this workspace. Requirements: ");
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
-  }, []);
+  }, [agentRequest]);
+
+  const togglePlanStep = useCallback((stepId: string, next: PlanStepStatus) => {
+    setPlanSteps((previous) => previous.map((step) => step.id === stepId ? { ...step, status: next } : step));
+    if (activeSessionId) {
+      void api.ai.artifacts.updatePlanStep(activeSessionId, stepId, next).catch(() => {});
+    }
+  }, [activeSessionId]);
+
+  const recordVerificationResult = useCallback((kind: "test" | "typecheck", result: ProjectTestResult) => {
+    const summary = result.status === "passed"
+      ? `Passed${result.exitCode !== null ? ` (exit ${result.exitCode})` : ""}`
+      : `${result.status}${result.locations.length ? ` · ${result.locations.length} location${result.locations.length === 1 ? "" : "s"}` : ""}`;
+    const entry: Omit<VerificationRecord, "id" | "recordedAt"> = {
+      kind,
+      status: result.status,
+      exitCode: result.exitCode,
+      summary,
+      outputTail: result.output.slice(-1_200),
+      locations: result.locations.slice(0, 8).map((loc) => ({ relative: loc.relative || loc.path, line: loc.line, column: loc.column })),
+    };
+    const optimistic: VerificationRecord = { ...entry, id: `${Date.now()}`, recordedAt: new Date().toISOString() };
+    setVerifications((previous) => [optimistic, ...previous].slice(0, 20));
+    if (activeSessionId) {
+      void api.ai.artifacts.recordVerification(activeSessionId, entry).catch(() => {});
+    }
+  }, [activeSessionId]);
 
   const addPreviewElementContext = useCallback((element: SelectedElement) => {
     const context = [
@@ -892,18 +964,26 @@ export default function App() {
     const ready =
       provider === "ollama"
         ? !!catalogRef.current?.ollama.available && !!catalogRef.current.models.some((item) => item.provider === "ollama" && item.id === modelId)
-        : provider === "openrouter"
-          ? !!stored?.openrouterKeySet
-          : !!stored?.apiKeySet;
+        : provider === "groq"
+          ? !!stored?.groqKeySet
+          : provider === "gemini"
+            ? !!stored?.geminiKeySet
+            : provider === "openrouter"
+              ? !!stored?.openrouterKeySet
+              : !!stored?.apiKeySet;
     if (!ready) {
       setAgentError(
         provider === "ollama"
           ? catalogRef.current?.ollama.available
             ? "That Ollama model isn't installed. Pull it or choose an installed model in Settings."
-            : "Ollama isn't running. Start it, or choose a hosted model in Settings."
-          : provider === "openrouter"
-            ? "Add an OpenRouter key in Settings, or switch to a free local Ollama model."
-            : "Add a Vercel AI Gateway key in Settings, or switch to a free local Ollama model.",
+            : "Ollama isn't running. Start it, or add a free Groq/Gemini/OpenRouter key in Settings."
+          : provider === "groq"
+            ? "Add a free Groq key in Settings (no Ollama or credit card required)."
+            : provider === "gemini"
+              ? "Add a free Google AI Studio key in Settings (no Ollama required)."
+              : provider === "openrouter"
+                ? "Add an OpenRouter key in Settings to use live :free models."
+                : "Add a Vercel AI Gateway key in Settings, or switch to a free hosted model.",
       );
       return;
     }
@@ -927,6 +1007,11 @@ export default function App() {
     setAgentPlan(null);
     setAgentSummary(null);
     setAgentSteps([]);
+    setPlanSteps([]);
+    setResearchSummary(null);
+    setChangeLedger([]);
+    setReviewAudit(null);
+    setVerificationPlan(null);
     setDiffState(null);
     const files: { name: string; content: string }[] = [];
     if (!focused) {
@@ -977,16 +1062,45 @@ export default function App() {
 
     try {
       if (agentRequestId.current !== id) return;
+      let enrichedRequest = request;
+      let completedRoles: string[] = [];
+      if (rootRef.current?.root && !focused) {
+        try {
+          const research = await api.workspace.research({
+            request,
+            activeFile: tab?.path ?? "",
+            files: files.map((file) => ({ name: file.name })),
+          });
+          if (agentRequestId.current !== id) return;
+          setResearchSummary(research);
+          completedRoles = research.roles.filter((role) => role.status === "done").map((role) => role.role);
+          enrichedRequest += research.promptContext;
+        } catch (error) {
+          setNotice(`Project research unavailable; continuing with normal context. ${errorMessage(error)}`);
+        }
+      }
       const result = await api.ai.agent({
-        request,
+        request: enrichedRequest,
         mode: focused ? "Agent" : agentMode,
         activeFile: tab?.path ?? "",
         files,
         provider,
         model: modelId,
+        completedRoles,
         ...(focused ? { focused } : {}),
       });
       if (agentRequestId.current !== id) return;
+      if (result.sessionId) setActiveSessionId(result.sessionId);
+      setPlanSteps(result.planSteps ?? []);
+      setChangeLedger(result.changeLedger ?? []);
+      setReviewAudit(result.reviewAudit ?? null);
+      if (result.files.length > 0 && rootRef.current?.root) {
+        void api.workspace.verificationPlan(result.files.map((file) => file.fileName))
+          .then((plan) => { if (agentRequestId.current === id) setVerificationPlan(plan); })
+          .catch(() => {});
+      } else {
+        setVerificationPlan(null);
+      }
       if (result.files.length === 0) {
         setProposal(null);
         setAgentPlan(result.plan);
@@ -1056,6 +1170,13 @@ export default function App() {
         before: changes.find((change) => change.path === path)!.expected.content,
         after,
       })));
+      if (proposal.sessionId && changeLedger.length) {
+        const updatedLedger = changeLedger.map((item) =>
+          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "accepted" as const } : item,
+        );
+        setChangeLedger(updatedLedger);
+        void api.ai.artifacts.saveChanges(proposal.sessionId, updatedLedger).catch(() => {});
+      }
       setDiffState(null);
       setAgentPlan(null);
       setAgentSummary(null);
@@ -1077,7 +1198,7 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [proposal, refreshGit]);
+  }, [proposal, refreshGit, changeLedger]);
 
   const undoAccepted = useCallback(async () => {
     if (!lastApplied || proposalWriteInFlight.current) return;
@@ -1101,6 +1222,13 @@ export default function App() {
       );
       const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
       setLastApplied(remaining.length ? remaining : null);
+      if (activeSessionId && changeLedger.length) {
+        const updatedLedger = changeLedger.map((item) =>
+          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "undone" as const } : item,
+        );
+        setChangeLedger(updatedLedger);
+        void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
+      }
       setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
       if (failure) setNotice(failure);
       void refreshGit();
@@ -1109,17 +1237,22 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [lastApplied, refreshGit]);
+  }, [lastApplied, refreshGit, activeSessionId, changeLedger]);
 
   const discardProposal = useCallback(() => {
     if (proposalWriteInFlight.current) return;
+    if (activeSessionId && changeLedger.length) {
+      const updatedLedger = changeLedger.map((item) => ({ ...item, status: "discarded" as const }));
+      setChangeLedger(updatedLedger);
+      void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
+    }
     setProposal(null);
     setDiffState(null);
     setAgentPlan(null);
     setAgentSummary(null);
     setAgentPhase("done");
     setAgentResult("Proposal discarded. Files on disk are unchanged.");
-  }, []);
+  }, [activeSessionId, changeLedger]);
 
   const openProposalDiff = useCallback(
     (target?: string) => {
@@ -1131,6 +1264,27 @@ export default function App() {
     },
     [proposal],
   );
+
+  const applyBlueprint = useCallback(async (plan: ScaffoldBlueprint) => {
+    const folder = rootRef.current?.root;
+    if (!folder) return;
+    let created = 0;
+    try {
+      for (const file of plan.files) {
+        if (file.conflict) continue;
+        await api.fs.create(folder, file.relativePath, "file");
+        const separator = api.platform === "win32" ? "\\" : "/";
+        await api.fs.write(`${folder}${separator}${file.relativePath}`, file.content);
+        created++;
+      }
+      setBlueprint(null);
+      setNotice(created ? `Created ${created} starter file${created === 1 ? "" : "s"}.` : "No new files were created.");
+      await refreshExplorer();
+      void refreshGit();
+    } catch (error) {
+      setNotice(errorMessage(error));
+    }
+  }, [refreshExplorer, refreshGit]);
 
   const handleEditorChange = useCallback((value: string) => {
     setTabs((prev) => prev.map((tab) => (tab.path === activeRef.current ? { ...tab, content: value } : tab)));
@@ -1512,6 +1666,8 @@ export default function App() {
           <SettingsPage
             settings={settings}
             catalog={catalog}
+            updateState={updateState}
+            onUpdateState={setUpdateState}
             onClose={() => setSettingsOpen(false)}
             onChange={settingsChanged}
             onRefreshModels={refreshModels}
@@ -1614,6 +1770,17 @@ export default function App() {
               onRequest={setAgentRequest}
               phase={agentPhase}
               plan={agentPlan}
+              planSteps={planSteps}
+              onTogglePlanStep={togglePlanStep}
+              research={researchSummary}
+              changeLedger={changeLedger}
+              reviewAudit={reviewAudit ?? null}
+              verificationPlan={verificationPlan}
+              verifications={verifications}
+              onRunVerification={(kind) => setProjectTestOpen(kind)}
+              blueprint={blueprint}
+              onApplyBlueprint={(plan) => void applyBlueprint(plan)}
+              onDismissBlueprint={() => setBlueprint(null)}
               summary={agentSummary}
               steps={agentSteps}
               proposalFiles={proposal?.files ?? []}
@@ -1639,6 +1806,7 @@ export default function App() {
               onOpenFolder={() => void chooseFolder()}
               onOpenEditor={() => setSurface("editor")}
               onOpenPreview={() => setSurface("preview")}
+              onOpenHub={() => setHubOpen(true)}
               onStartBuild={startBuildWorkflow}
               onSubmit={() => void submitAgent()}
               onCancel={cancelAgent}
@@ -1790,6 +1958,8 @@ export default function App() {
         modelName={selectedModel?.name ?? null}
         providerReady={providerReady}
         version={info?.version ?? null}
+        updateVersion={updateState && (updateState.status === "available" || updateState.status === "downloaded") ? updateState.latestVersion : null}
+        updateDownloaded={updateState?.status === "downloaded"}
         onOpenGit={() => {
           setView("git");
           setSidebarCollapsed(false);
@@ -1819,7 +1989,22 @@ export default function App() {
         onClose={() => setQuickOpen(false)}
       />
       {projectTestOpen ? (
-        <ProjectTestDialog kind={projectTestOpen} onClose={() => setProjectTestOpen(null)} onOpenFrame={async (frame: ProjectTestLocation) => {
+        <ProjectTestDialog
+          kind={projectTestOpen}
+          onClose={() => setProjectTestOpen(null)}
+          onResult={recordVerificationResult}
+          onFixFailure={(kind, result) => {
+            setProjectTestOpen(null);
+            void api.workspace.fixPrompt({ kind, result, originalRequest: lastRequest ?? "" })
+              .then((prompt) => {
+                setSurface("chat");
+                setAgentMode("Agent");
+                setAgentRequest(prompt);
+                requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
+              })
+              .catch((error) => setNotice(errorMessage(error)));
+          }}
+          onOpenFrame={async (frame: ProjectTestLocation) => {
           const tab = tabsRef.current.find((item) =>
             api.platform === "win32" ? item.path.toLowerCase() === frame.path.toLowerCase() : item.path === frame.path,
           );
@@ -1849,6 +2034,24 @@ export default function App() {
         type={newEntry ?? "file"}
         onClose={() => setNewEntry(null)}
         onCreate={createEntry}
+      />
+      <WorkspaceHubDialog
+        open={hubOpen}
+        rootName={root?.name ?? null}
+        activeSessionId={activeSessionId}
+        onClose={() => setHubOpen(false)}
+        onResumeTask={resumeAgentTask}
+        onOpenFolderAt={(dir) => void openRecentFolder(dir)}
+        onOpenReplaceProposal={(next) => {
+          setProposal(next);
+          setAgentPlan(next.plan);
+          setAgentSummary(next.summary);
+          setAgentPhase("review");
+          setSurface("editor");
+          setDiffState(proposalDiff(next.files[0]));
+          void api.workspace.auditReview(next.files).then(setReviewAudit).catch(() => {});
+        }}
+        onNotice={setNotice}
       />
       {notice ? (
         <div className="toast" role="status">
