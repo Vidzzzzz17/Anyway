@@ -1558,6 +1558,14 @@ button:disabled {
   background: #8b5cf6;
 }
 
+.model-dot[data-provider="groq"] {
+  background: #f97316;
+}
+
+.model-dot[data-provider="gemini"] {
+  background: #0ea5e9;
+}
+
 .model-dot[data-provider="gateway"] {
   background: var(--accent);
 }

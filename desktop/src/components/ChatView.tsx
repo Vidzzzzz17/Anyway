@@ -91,7 +91,9 @@ type Props = {
 };
 
 function providerLabel(provider: string) {
-  if (provider === "openrouter") return "OpenRouter";
+  if (provider === "groq") return "Groq · Free";
+  if (provider === "gemini") return "Google Gemini · Free";
+  if (provider === "openrouter") return "OpenRouter · Free";
   if (provider === "gateway") return "Vercel AI Gateway";
   return "Ollama · local";
 }

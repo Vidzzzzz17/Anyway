@@ -6,6 +6,8 @@ on:
       - "desktop/electron/services/semantic-index.*"
       - "desktop/electron/services/files.mjs"
       - "desktop/electron/services/ai.mjs"
+      - "desktop/electron/services/free-models.*"
+      - "desktop/electron/services/settings.mjs"
       - "desktop/electron/main.mjs"
       - "desktop/electron/preload.cjs"
       - "desktop/src/bridge.ts"

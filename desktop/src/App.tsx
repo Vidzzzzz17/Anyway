@@ -80,9 +80,11 @@ function resolveModel(catalog: ModelCatalog | null, settings: Settings | null): 
   const sameProvider = models.find((model) => model.provider === settings.provider);
   if (sameProvider) return sameProvider;
   const readyFallback = models.find((model) => {
+    if (model.provider === "groq") return settings.groqKeySet;
+    if (model.provider === "gemini") return settings.geminiKeySet;
     if (model.provider === "openrouter") return settings.openrouterKeySet;
     if (model.provider === "gateway") return settings.apiKeySet;
-    return true;
+    return !!catalog?.ollama.available;
   });
   if (readyFallback) return readyFallback;
   return {
@@ -192,6 +194,8 @@ export default function App() {
     if (selectedModel.provider === "ollama") {
       return !!catalog?.ollama.available && !!catalog.models.some((model) => model.provider === "ollama" && model.id === selectedModel.id);
     }
+    if (selectedModel.provider === "groq") return settings.groqKeySet;
+    if (selectedModel.provider === "gemini") return settings.geminiKeySet;
     if (selectedModel.provider === "openrouter") return settings.openrouterKeySet;
     return settings.apiKeySet;
   }, [catalog, settings, selectedModel]);
@@ -199,12 +203,14 @@ export default function App() {
   const providerNote = useMemo(() => {
     if (!selectedModel) return null;
     if (selectedModel.provider === "ollama") {
-      if (!catalog?.ollama.available) return "Ollama isn't running. Start it or choose a hosted model.";
+      if (!catalog?.ollama.available) return "Ollama isn't running. Start it or add a free Groq/Gemini/OpenRouter key.";
       if (!catalog.models.some((model) => model.provider === "ollama" && model.id === selectedModel.id))
         return "This Ollama model isn't installed. Pull it or choose an installed one.";
       return null;
     }
-    if (selectedModel.provider === "openrouter") return "Add an OpenRouter key to use free hosted models.";
+    if (selectedModel.provider === "groq") return "Add a free Groq key (no Ollama or card needed) to run ultra-fast models.";
+    if (selectedModel.provider === "gemini") return "Add a free Google AI Studio key (no Ollama needed) to use Gemini.";
+    if (selectedModel.provider === "openrouter") return "Add an OpenRouter key to use live :free hosted models.";
     if (selectedModel.provider === "gateway") return "Add a Vercel AI Gateway key to use this model.";
     return null;
   }, [catalog, selectedModel]);
@@ -949,18 +955,26 @@ export default function App() {
     const ready =
       provider === "ollama"
         ? !!catalogRef.current?.ollama.available && !!catalogRef.current.models.some((item) => item.provider === "ollama" && item.id === modelId)
-        : provider === "openrouter"
-          ? !!stored?.openrouterKeySet
-          : !!stored?.apiKeySet;
+        : provider === "groq"
+          ? !!stored?.groqKeySet
+          : provider === "gemini"
+            ? !!stored?.geminiKeySet
+            : provider === "openrouter"
+              ? !!stored?.openrouterKeySet
+              : !!stored?.apiKeySet;
     if (!ready) {
       setAgentError(
         provider === "ollama"
           ? catalogRef.current?.ollama.available
             ? "That Ollama model isn't installed. Pull it or choose an installed model in Settings."
-            : "Ollama isn't running. Start it, or choose a hosted model in Settings."
-          : provider === "openrouter"
-            ? "Add an OpenRouter key in Settings, or switch to a free local Ollama model."
-            : "Add a Vercel AI Gateway key in Settings, or switch to a free local Ollama model.",
+            : "Ollama isn't running. Start it, or add a free Groq/Gemini/OpenRouter key in Settings."
+          : provider === "groq"
+            ? "Add a free Groq key in Settings (no Ollama or credit card required)."
+            : provider === "gemini"
+              ? "Add a free Google AI Studio key in Settings (no Ollama required)."
+              : provider === "openrouter"
+                ? "Add an OpenRouter key in Settings to use live :free models."
+                : "Add a Vercel AI Gateway key in Settings, or switch to a free hosted model.",
       );
       return;
     }

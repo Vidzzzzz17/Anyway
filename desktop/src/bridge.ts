@@ -261,7 +261,7 @@ export type FocusedEdit = { filePath: string; from: number; to: number; document
 export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
-export type AiProvider = "ollama" | "openrouter" | "gateway";
+export type AiProvider = "ollama" | "openrouter" | "groq" | "gemini" | "gateway";
 
 export type ModelInfo = {
   id: string;
@@ -289,6 +289,8 @@ export type ModelCatalog = {
 export type Settings = {
   apiKeySet: boolean;
   openrouterKeySet: boolean;
+  groqKeySet: boolean;
+  geminiKeySet: boolean;
   provider: AiProvider;
   model: string;
   theme: Theme;
