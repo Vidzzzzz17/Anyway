@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, GitBranch, Layers, ListTodo, Palette, Play, Plus, Replace, Rocket, Trash2, Workflow, X } from "lucide-react";
+import { Check, Copy, GitBranch, Layers, ListTodo, Palette, Play, Plug, Plus, Replace, Rocket, Trash2, Workflow, X } from "lucide-react";
 import {
   api,
   errorMessage,
@@ -7,6 +7,8 @@ import {
   type DeployReadiness,
   type DesignTokenScan,
   type IssueBrief,
+  type McpConnector,
+  type McpPreset,
   type PrHandoff,
   type ReplacePreviewResult,
   type ReviewedProposal,
@@ -17,7 +19,7 @@ import {
   type WorktreeList,
 } from "../bridge";
 
-type HubTab = "tasks" | "queue" | "workflows" | "design" | "worktrees" | "replace" | "ship";
+type HubTab = "tasks" | "queue" | "workflows" | "design" | "mcp" | "worktrees" | "replace" | "ship";
 
 type Props = {
   open: boolean;
@@ -50,6 +52,16 @@ export function WorkspaceHubDialog(props: Props) {
   const [issueBrief, setIssueBrief] = useState<IssueBrief | null>(null);
   const [workflows, setWorkflows] = useState<WorkflowEntry[]>([]);
   const [designTokens, setDesignTokens] = useState<DesignTokenScan | null>(null);
+  const [mcpPresets, setMcpPresets] = useState<McpPreset[]>([]);
+  const [mcpConnectors, setMcpConnectors] = useState<McpConnector[]>([]);
+  const [mcpName, setMcpName] = useState("");
+  const [mcpTransport, setMcpTransport] = useState<"http" | "stdio">("http");
+  const [mcpUrl, setMcpUrl] = useState("");
+  const [mcpCommand, setMcpCommand] = useState("");
+  const [mcpArgs, setMcpArgs] = useState("");
+  const [mcpToken, setMcpToken] = useState("");
+  const [mcpToolArgs, setMcpToolArgs] = useState("{}");
+  const [mcpToolOutput, setMcpToolOutput] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,6 +101,15 @@ export function WorkspaceHubDialog(props: Props) {
       setBusy(true);
       api.workspace.designTokens()
         .then(setDesignTokens)
+        .catch((err) => setError(errorMessage(err)))
+        .finally(() => setBusy(false));
+    } else if (tab === "mcp") {
+      setBusy(true);
+      Promise.all([api.mcp.presets(), api.mcp.list()])
+        .then(([presets, connectors]) => {
+          setMcpPresets(presets);
+          setMcpConnectors(connectors);
+        })
         .catch((err) => setError(errorMessage(err)))
         .finally(() => setBusy(false));
     } else if (tab === "ship") {
@@ -198,6 +219,73 @@ export function WorkspaceHubDialog(props: Props) {
     }
   };
 
+  const applyMcpPreset = (preset: McpPreset) => {
+    setMcpName(preset.name);
+    setMcpTransport(preset.transport);
+    setMcpUrl(preset.url);
+    setMcpCommand(preset.command);
+    setMcpArgs(preset.args.join(" "));
+  };
+
+  const addMcpConnector = async () => {
+    if (!mcpName.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.mcp.add({
+        name: mcpName.trim(),
+        transport: mcpTransport,
+        url: mcpTransport === "http" ? mcpUrl.trim() : undefined,
+        command: mcpTransport === "stdio" ? mcpCommand.trim() : undefined,
+        args: mcpTransport === "stdio" ? mcpArgs.trim() : undefined,
+        token: mcpTransport === "http" && mcpToken.trim() ? mcpToken.trim() : undefined,
+      });
+      setMcpName("");
+      setMcpUrl("");
+      setMcpCommand("");
+      setMcpArgs("");
+      setMcpToken("");
+      setMcpConnectors(await api.mcp.list());
+      props.onNotice("MCP connector saved.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleMcpConnection = async (connector: McpConnector) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = connector.status === "connected"
+        ? await api.mcp.disconnect(connector.id)
+        : await api.mcp.connect(connector.id);
+      setMcpConnectors(await api.mcp.list());
+      if (updated?.status === "connected") props.onNotice(`Connected to ${updated.name} (${updated.tools.length} tools).`);
+      if (updated?.status === "error" && updated.error) setError(updated.error);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runMcpTool = async (connectorId: string, toolName: string) => {
+    setBusy(true);
+    setError(null);
+    setMcpToolOutput(null);
+    try {
+      const parsed = mcpToolArgs.trim() ? JSON.parse(mcpToolArgs) : {};
+      const result = await api.mcp.callTool(connectorId, toolName, parsed);
+      setMcpToolOutput(result.output);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const reviewReplaceInEditor = () => {
     if (!replacePreview || !replacePreview.files.length) return;
     props.onOpenReplaceProposal({
@@ -238,6 +326,9 @@ export function WorkspaceHubDialog(props: Props) {
           </button>
           <button type="button" role="tab" aria-selected={tab === "design"} className={`hub-tab${tab === "design" ? " is-active" : ""}`} onClick={() => setTab("design")}>
             <Palette size={13} /> Design
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "mcp"} className={`hub-tab${tab === "mcp" ? " is-active" : ""}`} onClick={() => setTab("mcp")}>
+            <Plug size={13} /> MCP
           </button>
           <button type="button" role="tab" aria-selected={tab === "worktrees"} className={`hub-tab${tab === "worktrees" ? " is-active" : ""}`} onClick={() => setTab("worktrees")}>
             <GitBranch size={13} /> Worktrees
@@ -404,6 +495,88 @@ export function WorkspaceHubDialog(props: Props) {
               ) : (
                 <p className="hub-muted">Scanning stylesheets…</p>
               )}
+            </div>
+          ) : null}
+
+          {tab === "mcp" ? (
+            <div className="hub-section">
+              <p className="hub-note">Connect HTTPS remote or local stdio MCP servers. Bearer tokens are encrypted locally with Windows DPAPI and never sent to the renderer. Tools run only when you invoke them.</p>
+              <div className="hub-targets">
+                {mcpPresets.map((preset) => (
+                  <button type="button" key={preset.id} className="chip-button" title={preset.note} onClick={() => applyMcpPreset(preset)}>
+                    <Plus size={11} /> {preset.name}
+                  </button>
+                ))}
+              </div>
+              <div className="hub-form-grid">
+                <input value={mcpName} placeholder="Connector name (e.g. Context7)" onChange={(event) => setMcpName(event.target.value)} />
+                <select className="settings-select" value={mcpTransport} onChange={(event) => setMcpTransport(event.target.value as "http" | "stdio")}>
+                  <option value="http">HTTP / HTTPS (remote or localhost)</option>
+                  <option value="stdio">Stdio (local command)</option>
+                </select>
+              </div>
+              {mcpTransport === "http" ? (
+                <div className="hub-form-grid">
+                  <input value={mcpUrl} placeholder="https://mcp.example.com/mcp" spellCheck={false} onChange={(event) => setMcpUrl(event.target.value)} />
+                  <input type="password" value={mcpToken} placeholder="Optional bearer token (DPAPI encrypted)" autoComplete="off" onChange={(event) => setMcpToken(event.target.value)} />
+                </div>
+              ) : (
+                <div className="hub-form-grid">
+                  <input value={mcpCommand} placeholder="Command (e.g. npx)" spellCheck={false} onChange={(event) => setMcpCommand(event.target.value)} />
+                  <input value={mcpArgs} placeholder="Args (e.g. -y @modelcontextprotocol/server-memory)" spellCheck={false} onChange={(event) => setMcpArgs(event.target.value)} />
+                </div>
+              )}
+              <div className="hub-options">
+                <button type="button" className="primary-button" disabled={busy || !mcpName.trim()} onClick={() => void addMcpConnector()}>
+                  <Plus size={13} /> Save connector
+                </button>
+              </div>
+
+              {mcpConnectors.length === 0 ? <p className="hub-muted">No MCP connectors saved yet.</p> : null}
+              {mcpConnectors.map((connector) => (
+                <div className="hub-block" key={connector.id}>
+                  <div className="hub-block-head">
+                    <strong>{connector.name}</strong>
+                    <div className="hub-block-actions">
+                      <span className={`hub-pill is-${connector.status === "connected" ? "pass" : connector.status === "error" ? "fail" : "info"}`}>{connector.status}</span>
+                      <button type="button" className="chip-button" disabled={busy} onClick={() => void toggleMcpConnection(connector)}>
+                        {connector.status === "connected" ? "Disconnect" : "Connect"}
+                      </button>
+                      <button type="button" className="icon-button" title="Remove connector" onClick={() => void api.mcp.remove(connector.id).then(() => api.mcp.list()).then(setMcpConnectors).catch(() => {})}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="hub-row-meta">
+                    {connector.transport === "http" ? connector.url : `${connector.command} ${connector.args.join(" ")}`}
+                    {connector.hasToken ? " · token encrypted" : ""}
+                  </div>
+                  {connector.error ? <div className="audit-note">{connector.error}</div> : null}
+                  {connector.tools.length > 0 ? (
+                    <>
+                      <div className="hub-inline-form">
+                        <input value={mcpToolArgs} placeholder='Tool JSON args, e.g. {"query":"react"}' spellCheck={false} onChange={(event) => setMcpToolArgs(event.target.value)} />
+                      </div>
+                      <div className="hub-targets">
+                        {connector.tools.map((tool) => (
+                          <button type="button" key={tool.name} className="chip-button" title={tool.description || tool.name} disabled={busy} onClick={() => void runMcpTool(connector.id, tool.name)}>
+                            <Play size={11} /> {tool.name}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              ))}
+              {mcpToolOutput ? (
+                <div className="hub-block">
+                  <div className="hub-block-head">
+                    <strong>Tool output</strong>
+                    <button type="button" className="text-button" onClick={() => setMcpToolOutput(null)}>Clear</button>
+                  </div>
+                  <pre className="hub-code">{mcpToolOutput}</pre>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

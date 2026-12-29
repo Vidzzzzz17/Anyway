@@ -8,6 +8,7 @@ on:
       - "desktop/electron/services/ai.mjs"
       - "desktop/electron/services/free-models.*"
       - "desktop/electron/services/auto-updater.*"
+      - "desktop/electron/services/mcp-connectors.*"
       - "desktop/electron/services/settings.mjs"
       - "desktop/electron/main.mjs"
       - "desktop/electron/preload.cjs"

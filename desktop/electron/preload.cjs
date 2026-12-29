@@ -139,4 +139,14 @@ contextBridge.exposeInMainWorld("anyway", {
     openRelease: () => invoke("update:openRelease"),
     onEvent: (callback) => listen("update:event", callback),
   },
+  mcp: {
+    presets: () => invoke("mcp:presets"),
+    list: () => invoke("mcp:list"),
+    add: (input) => invoke("mcp:add", input),
+    remove: (id) => invoke("mcp:remove", id),
+    connect: (id) => invoke("mcp:connect", id),
+    disconnect: (id) => invoke("mcp:disconnect", id),
+    callTool: (id, toolName, args) => invoke("mcp:callTool", id, toolName, args),
+    toolSummary: () => invoke("mcp:toolSummary"),
+  },
 });

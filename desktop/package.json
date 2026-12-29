@@ -22,7 +22,7 @@
     "test:semantic-index": "node --test electron/services/semantic-index.test.mjs",
     "test:unified": "node --test electron/services/agent-orchestrator.test.mjs electron/services/verification-plan.test.mjs electron/services/task-artifacts.test.mjs electron/services/app-scaffold.test.mjs",
     "test:wave2": "node --test electron/services/worktree-manager.test.mjs electron/services/workspace-rules.test.mjs electron/services/workspace-replace.test.mjs electron/services/pr-handoff.test.mjs electron/services/deploy-readiness.test.mjs electron/services/free-models.test.mjs electron/services/auto-updater.test.mjs",
-    "test:wave3": "node --test electron/services/issue-task.test.mjs electron/services/review-audit.test.mjs electron/services/ui-tokens.test.mjs electron/services/workflows.test.mjs electron/services/task-queue.test.mjs"
+    "test:wave3": "node --test electron/services/issue-task.test.mjs electron/services/review-audit.test.mjs electron/services/ui-tokens.test.mjs electron/services/workflows.test.mjs electron/services/task-queue.test.mjs electron/services/mcp-connectors.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.163",

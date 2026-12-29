@@ -384,6 +384,38 @@ export type UpdateState = {
   checkedAt: string | null;
   message: string | null;
 };
+export type McpPreset = {
+  id: string;
+  name: string;
+  transport: "http" | "stdio";
+  url: string;
+  command: string;
+  args: string[];
+  note: string;
+};
+export type McpTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+export type McpConnector = {
+  id: string;
+  name: string;
+  transport: "http" | "stdio";
+  url: string;
+  command: string;
+  args: string[];
+  hasToken: boolean;
+  status: "disconnected" | "connected" | "error";
+  error: string | null;
+  serverInfo: { name?: string; version?: string } | null;
+  tools: McpTool[];
+  updatedAt: string;
+};
+export type McpToolResult = {
+  isError: boolean;
+  output: string;
+};
 
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
@@ -584,6 +616,16 @@ export type AnywayApi = {
     install: () => Promise<{ launched: boolean; path: string }>;
     openRelease: () => Promise<void>;
     onEvent: (callback: (state: UpdateState) => void) => Unsubscribe;
+  };
+  mcp: {
+    presets: () => Promise<McpPreset[]>;
+    list: () => Promise<McpConnector[]>;
+    add: (input: { name: string; transport: "http" | "stdio"; url?: string; command?: string; args?: string[] | string; token?: string }) => Promise<McpConnector>;
+    remove: (id: string) => Promise<boolean>;
+    connect: (id: string) => Promise<McpConnector>;
+    disconnect: (id: string) => Promise<McpConnector | null>;
+    callTool: (id: string, toolName: string, args?: Record<string, unknown>) => Promise<McpToolResult>;
+    toolSummary: () => Promise<{ id: string; server: string; tools: { name: string; description: string }[] }[]>;
   };
 };
 

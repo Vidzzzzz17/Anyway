@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, dialog, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, dialog, shell, safeStorage } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ import { auditProposedChanges } from "./services/review-audit.mjs";
 import { extractDesignTokens } from "./services/ui-tokens.mjs";
 import { listWorkflows } from "./services/workflows.mjs";
 import { createTaskQueueStore } from "./services/task-queue.mjs";
+import { createMcpConnectorManager } from "./services/mcp-connectors.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
 import { buildProjectGraph } from "./services/project-graph.mjs";
 
@@ -92,7 +93,7 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue) {
+function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp) {
   const activeAgents = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
@@ -517,6 +518,39 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue) {
     if (!url || !/^https:\/\/github\.com\//.test(url)) throw new Error("No GitHub release URL is available.");
     return shell.openExternal(url);
   });
+
+  handle("mcp:presets", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP presets are only available to the active Anyway window.");
+    return mcp.presets();
+  });
+  handle("mcp:list", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connectors are only available to the active Anyway window.");
+    return mcp.list();
+  });
+  handle("mcp:add", (input, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connector edits must come from the active Anyway window.");
+    return mcp.add(input);
+  });
+  handle("mcp:remove", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connector edits must come from the active Anyway window.");
+    return mcp.remove(String(id ?? ""));
+  });
+  handle("mcp:connect", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connections must come from the active Anyway window.");
+    return mcp.connect(String(id ?? ""));
+  });
+  handle("mcp:disconnect", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP connections must come from the active Anyway window.");
+    return mcp.disconnect(String(id ?? ""));
+  });
+  handle("mcp:callTool", (id, toolName, args, event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP tool calls must come from the active Anyway window.");
+    return mcp.callTool(String(id ?? ""), String(toolName ?? ""), args);
+  });
+  handle("mcp:toolSummary", (event) => {
+    if (event.sender !== win.webContents) throw new Error("MCP status is only available to the active Anyway window.");
+    return mcp.connectedToolSummary();
+  });
 }
 
 app.whenReady().then(async () => {
@@ -533,6 +567,24 @@ app.whenReady().then(async () => {
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
   const taskArtifacts = createTaskArtifactStore(app.getPath("userData"));
   const taskQueue = createTaskQueueStore(app.getPath("userData"));
+  const mcp = createMcpConnectorManager({
+    directory: app.getPath("userData"),
+    getRoot: files.getRoot,
+    encrypt: (secret) => {
+      if (!safeStorage.isEncryptionAvailable()) {
+        throw new Error("Windows credential encryption is unavailable on this machine.");
+      }
+      return safeStorage.encryptString(secret).toString("base64");
+    },
+    decrypt: (encoded) => {
+      try {
+        return safeStorage.decryptString(Buffer.from(encoded, "base64"));
+      } catch {
+        return "";
+      }
+    },
+  });
+  app.on("before-quit", () => mcp.disposeAll());
   const updater = new AutoUpdater({
     currentVersion: app.getVersion(),
     downloadDir: path.join(app.getPath("userData"), "updates"),
@@ -544,7 +596,7 @@ app.whenReady().then(async () => {
   });
   await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue);
+  registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue, mcp);
   if (app.isPackaged && !isSmoke) {
     setTimeout(() => { void updater.check({ includePrerelease: false }); }, 8_000).unref?.();
   }
