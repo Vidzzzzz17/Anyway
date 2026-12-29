@@ -360,6 +360,7 @@ export type Settings = {
   fontSize: number;
   defaultMode: "Agent" | "Plan";
   autoOpenFolder: boolean;
+  autoDownloadUpdates: boolean;
   recentFolders: string[];
   lastFolder: string | null;
   version: string;
@@ -603,7 +604,7 @@ export type AnywayApi = {
     get: () => Promise<Settings>;
     setKey: (provider: AiProvider, key: string) => Promise<Settings>;
     clearKey: (provider: AiProvider) => Promise<Settings>;
-    setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder">>) => Promise<Settings>;
+    setPreference: (patch: Partial<Pick<Settings, "provider" | "model" | "theme" | "ollamaUrl" | "fontSize" | "defaultMode" | "autoOpenFolder" | "autoDownloadUpdates">>) => Promise<Settings>;
   };
   shell: {
     openExternal: (url: string) => Promise<void>;

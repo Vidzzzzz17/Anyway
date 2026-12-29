@@ -82,6 +82,7 @@ export function setPreference(patch) {
   if (Number.isFinite(patch?.fontSize)) s.fontSize = Math.min(20, Math.max(11, Math.round(patch.fontSize)));
   if (patch?.defaultMode === "Agent" || patch?.defaultMode === "Plan") s.defaultMode = patch.defaultMode;
   if (typeof patch?.autoOpenFolder === "boolean") s.autoOpenFolder = patch.autoOpenFolder;
+  if (typeof patch?.autoDownloadUpdates === "boolean") s.autoDownloadUpdates = patch.autoDownloadUpdates;
   persist();
   return publicSettings();
 }
@@ -131,6 +132,7 @@ export function publicSettings() {
     fontSize: Number.isFinite(s.fontSize) ? s.fontSize : 13,
     defaultMode: s.defaultMode === "Plan" ? "Plan" : "Agent",
     autoOpenFolder: s.autoOpenFolder !== false,
+    autoDownloadUpdates: s.autoDownloadUpdates !== false,
     recentFolders: s.recentFolders ?? [],
     lastFolder: s.lastFolder ?? null,
     version: app.getVersion(),

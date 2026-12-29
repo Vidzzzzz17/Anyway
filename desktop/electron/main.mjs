@@ -598,7 +598,12 @@ app.whenReady().then(async () => {
   mainWindow = createWindow();
   registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue, mcp);
   if (app.isPackaged && !isSmoke) {
-    setTimeout(() => { void updater.check({ includePrerelease: false }); }, 8_000).unref?.();
+    setTimeout(async () => {
+      const checked = await updater.check({ includePrerelease: false });
+      if (checked.status === "available" && checked.assetUrl && settings.publicSettings().autoDownloadUpdates !== false) {
+        await updater.download();
+      }
+    }, 8_000).unref?.();
   }
 
   mainWindow.once("ready-to-show", () => {

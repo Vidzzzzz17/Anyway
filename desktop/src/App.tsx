@@ -1959,6 +1959,7 @@ export default function App() {
         providerReady={providerReady}
         version={info?.version ?? null}
         updateVersion={updateState && (updateState.status === "available" || updateState.status === "downloaded") ? updateState.latestVersion : null}
+        updateDownloaded={updateState?.status === "downloaded"}
         onOpenGit={() => {
           setView("git");
           setSidebarCollapsed(false);

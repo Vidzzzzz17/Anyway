@@ -750,6 +750,17 @@ export function SettingsPage(props: Props) {
                     </div>
                     <span className="settings-badge">{props.settings.version ? `v${props.settings.version}` : "dev"}</span>
                   </div>
+                  <div className="settings-row">
+                    <div>
+                      <div className="settings-row-title">Auto-download updates</div>
+                      <div className="settings-row-note">Downloads and SHA-256 verifies new releases in the background. You still confirm before restarting.</div>
+                    </div>
+                    <Switch
+                      label="Auto-download updates"
+                      checked={props.settings.autoDownloadUpdates}
+                      onChange={(checked) => void apply({ autoDownloadUpdates: checked })}
+                    />
+                  </div>
                   <div className="settings-row is-stacked">
                     <div className="settings-row" style={{ padding: 0, border: "none" }}>
                       <div>
