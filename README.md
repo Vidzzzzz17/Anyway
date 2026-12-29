@@ -1,9 +1,5 @@
 # Anyway
 
-
-
-
-<img width="834" height="833" alt="Screenshot 2026-12-08 030338" src="https://github.com/user-attachments/assets/3f0d89b8-c477-4b90-84ed-1bf204220626" />
 <img width="1581" height="709" alt="Screenshot 2026-12-08 020551" src="https://github.com/user-attachments/assets/735a94cd-f484-4480-bb1a-20d06aaf1f2f" />
 
 
