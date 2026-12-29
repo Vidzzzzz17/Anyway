@@ -22,6 +22,7 @@ import {
   type ProjectTestLocation,
   type SymbolPosition,
   type Settings,
+  type UpdateState,
   type PreviewState,
   type ChangeLedgerItem,
   type ParallelResearch,
@@ -163,6 +164,7 @@ export default function App() {
   const [allFiles, setAllFiles] = useState<string[]>([]);
   const [projectFiles, setProjectFiles] = useState<{ root: string; paths: string[] }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [newEntry, setNewEntry] = useState<"file" | "dir" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -225,6 +227,12 @@ export default function App() {
   }, [catalog, settings, selectedModel]);
 
   useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
+
+  useEffect(() => {
+    const unsub = api.updates.onEvent((next) => setUpdateState(next));
+    void api.updates.status().then(setUpdateState).catch(() => {});
+    return unsub;
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -1655,6 +1663,8 @@ export default function App() {
           <SettingsPage
             settings={settings}
             catalog={catalog}
+            updateState={updateState}
+            onUpdateState={setUpdateState}
             onClose={() => setSettingsOpen(false)}
             onChange={settingsChanged}
             onRefreshModels={refreshModels}
@@ -1944,6 +1954,7 @@ export default function App() {
         modelName={selectedModel?.name ?? null}
         providerReady={providerReady}
         version={info?.version ?? null}
+        updateVersion={updateState && (updateState.status === "available" || updateState.status === "downloaded") ? updateState.latestVersion : null}
         onOpenGit={() => {
           setView("git");
           setSidebarCollapsed(false);

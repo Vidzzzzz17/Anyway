@@ -30,10 +30,19 @@ jobs:
       - run: npx electron-builder --win nsis --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          Get-ChildItem release/Anyway-Setup-*.exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content -Path release/Anyway-Windows-SHA256SUMS.txt -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
           name: anyway-windows
-          path: desktop/release/Anyway-Setup-*.exe
+          path: |
+            desktop/release/Anyway-Setup-*.exe
+            desktop/release/Anyway-Windows-SHA256SUMS.txt
           if-no-files-found: error
 
   macos:
@@ -54,8 +63,12 @@ jobs:
       - run: npx electron-builder --mac dmg --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Generate SHA-256 checksum
+        run: shasum -a 256 release/Anyway-*.dmg | sed 's|release/||' > release/Anyway-macOS-SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: anyway-macos
-          path: desktop/release/Anyway-*.dmg
+          path: |
+            desktop/release/Anyway-*.dmg
+            desktop/release/Anyway-macOS-SHA256SUMS.txt
           if-no-files-found: error

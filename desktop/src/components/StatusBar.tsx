@@ -10,6 +10,7 @@ type Props = {
   modelName: string | null;
   providerReady: boolean;
   version: string | null;
+  updateVersion?: string | null;
   onGoToLine?: () => void;
   onOpenGit: () => void;
   onOpenChat: () => void;
@@ -59,6 +60,11 @@ export function StatusBar(props: Props) {
         <button type="button" className="status-item" title="Settings (Ctrl+,)" onClick={props.onOpenSettings}>
           <Settings size={12} />
         </button>
+        {props.updateVersion ? (
+          <button type="button" className="status-item status-running" title="Update available — open Settings → About" onClick={props.onOpenSettings}>
+            <span>Update v{props.updateVersion}</span>
+          </button>
+        ) : null}
         <span className="status-item status-version">{props.version ? `v${props.version}` : ""}</span>
       </div>
     </footer>

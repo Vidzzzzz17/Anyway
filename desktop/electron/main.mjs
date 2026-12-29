@@ -22,6 +22,7 @@ import { loadWorkspaceRules } from "./services/workspace-rules.mjs";
 import { previewWorkspaceReplace } from "./services/workspace-replace.mjs";
 import { buildPrHandoff } from "./services/pr-handoff.mjs";
 import { checkDeployReadiness } from "./services/deploy-readiness.mjs";
+import { AutoUpdater } from "./services/auto-updater.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
 import { buildProjectGraph } from "./services/project-graph.mjs";
 
@@ -86,7 +87,7 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win, agentSessions, taskArtifacts) {
+function registerIpc(win, agentSessions, taskArtifacts, updater) {
   const activeAgents = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
@@ -447,6 +448,33 @@ function registerIpc(win, agentSessions, taskArtifacts) {
     shell.showItemInFolder(target);
     return true;
   });
+
+  const unsubscribeUpdates = updater.subscribe((state) => {
+    send("update:event", state);
+  });
+  win.once("closed", () => unsubscribeUpdates());
+  handle("update:status", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update status is only available to the active Anyway window.");
+    return updater.snapshot();
+  });
+  handle("update:check", (includePrerelease, event) => {
+    if (event.sender !== win.webContents) throw new Error("Update checks must come from the active Anyway window.");
+    return updater.check({ includePrerelease: includePrerelease === true });
+  });
+  handle("update:download", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update downloads must come from the active Anyway window.");
+    return updater.download();
+  });
+  handle("update:install", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Update installation must come from the active Anyway window.");
+    return updater.install();
+  });
+  handle("update:openRelease", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Release links must come from the active Anyway window.");
+    const url = updater.snapshot().releaseUrl;
+    if (!url || !/^https:\/\/github\.com\//.test(url)) throw new Error("No GitHub release URL is available.");
+    return shell.openExternal(url);
+  });
 }
 
 app.whenReady().then(async () => {
@@ -462,9 +490,21 @@ app.whenReady().then(async () => {
   }
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
   const taskArtifacts = createTaskArtifactStore(app.getPath("userData"));
+  const updater = new AutoUpdater({
+    currentVersion: app.getVersion(),
+    downloadDir: path.join(app.getPath("userData"), "updates"),
+    launchInstaller: async (filePath, platform) => {
+      const error = await shell.openPath(filePath);
+      if (error) throw new Error(`Could not launch the installer: ${error}`);
+      if (platform === "win32") setTimeout(() => app.quit(), 400);
+    },
+  });
   await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow, agentSessions, taskArtifacts);
+  registerIpc(mainWindow, agentSessions, taskArtifacts, updater);
+  if (app.isPackaged && !isSmoke) {
+    setTimeout(() => { void updater.check({ includePrerelease: false }); }, 8_000).unref?.();
+  }
 
   mainWindow.once("ready-to-show", () => {
     if (!isSmoke) mainWindow.show();

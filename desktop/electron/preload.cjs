@@ -121,4 +121,12 @@ contextBridge.exposeInMainWorld("anyway", {
     openExternal: (url) => invoke("shell:openExternal", url),
     showItemInFolder: (target) => invoke("shell:showItemInFolder", target),
   },
+  updates: {
+    status: () => invoke("update:status"),
+    check: (includePrerelease = false) => invoke("update:check", includePrerelease),
+    download: () => invoke("update:download"),
+    install: () => invoke("update:install"),
+    openRelease: () => invoke("update:openRelease"),
+    onEvent: (callback) => listen("update:event", callback),
+  },
 });

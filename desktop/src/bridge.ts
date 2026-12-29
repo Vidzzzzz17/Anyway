@@ -305,6 +305,24 @@ export type Settings = {
 
 export type AppInfo = { version: string; platform: string; isPackaged: boolean };
 
+export type UpdateState = {
+  status: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "error";
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseName: string | null;
+  releaseUrl: string | null;
+  notes: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSize: number | null;
+  expectedSha256: string | null;
+  verifiedSha256: string | null;
+  downloadedPath: string | null;
+  progress: number;
+  checkedAt: string | null;
+  message: string | null;
+};
+
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
 export type PreviewState = {
@@ -486,6 +504,14 @@ export type AnywayApi = {
   shell: {
     openExternal: (url: string) => Promise<void>;
     showItemInFolder: (target: string) => Promise<boolean>;
+  };
+  updates: {
+    status: () => Promise<UpdateState>;
+    check: (includePrerelease?: boolean) => Promise<UpdateState>;
+    download: () => Promise<UpdateState>;
+    install: () => Promise<{ launched: boolean; path: string }>;
+    openRelease: () => Promise<void>;
+    onEvent: (callback: (state: UpdateState) => void) => Unsubscribe;
   };
 };
 

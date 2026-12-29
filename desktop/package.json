@@ -21,7 +21,7 @@
     "test:project-graph": "node --test electron/services/project-graph.test.mjs",
     "test:semantic-index": "node --test electron/services/semantic-index.test.mjs",
     "test:unified": "node --test electron/services/agent-orchestrator.test.mjs electron/services/verification-plan.test.mjs electron/services/task-artifacts.test.mjs electron/services/app-scaffold.test.mjs",
-    "test:wave2": "node --test electron/services/worktree-manager.test.mjs electron/services/workspace-rules.test.mjs electron/services/workspace-replace.test.mjs electron/services/pr-handoff.test.mjs electron/services/deploy-readiness.test.mjs electron/services/free-models.test.mjs"
+    "test:wave2": "node --test electron/services/worktree-manager.test.mjs electron/services/workspace-rules.test.mjs electron/services/workspace-replace.test.mjs electron/services/pr-handoff.test.mjs electron/services/deploy-readiness.test.mjs electron/services/free-models.test.mjs electron/services/auto-updater.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.163",
@@ -57,6 +57,11 @@
   "build": {
     "appId": "com.anyway.editor",
     "productName": "Anyway",
+    "publish": {
+      "provider": "github",
+      "owner": "Vidzzzzz17",
+      "repo": "Anyway"
+    },
     "artifactName": "Anyway-${version}-${arch}.${ext}",
     "compression": "normal",
     "asarUnpack": [

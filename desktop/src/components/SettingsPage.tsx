@@ -18,13 +18,15 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { api, errorMessage, type AiProvider, type ModelCatalog, type ModelInfo, type Settings, type Theme } from "../bridge";
+import { api, errorMessage, type AiProvider, type ModelCatalog, type ModelInfo, type Settings, type Theme, type UpdateState } from "../bridge";
 
 type Section = "general" | "appearance" | "models" | "agents" | "source" | "about";
 
 type Props = {
   settings: Settings;
   catalog: ModelCatalog | null;
+  updateState: UpdateState | null;
+  onUpdateState: (state: UpdateState) => void;
   onClose: () => void;
   onChange: (settings: Settings) => void;
   onRefreshModels: () => Promise<void>;
@@ -747,6 +749,50 @@ export function SettingsPage(props: Props) {
                       <div className="settings-row-note">Desktop preview</div>
                     </div>
                     <span className="settings-badge">{props.settings.version ? `v${props.settings.version}` : "dev"}</span>
+                  </div>
+                  <div className="settings-row is-stacked">
+                    <div className="settings-row" style={{ padding: 0, border: "none" }}>
+                      <div>
+                        <div className="settings-row-title">Software updates</div>
+                        <div className="settings-row-note">
+                          {props.updateState?.message ?? "Checks GitHub Releases and verifies SHA-256 checksums before installing."}
+                        </div>
+                      </div>
+                      <div className="settings-row-actions">
+                        {props.updateState?.status === "downloaded" ? (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            onClick={() => void api.updates.install().catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            Install &amp; restart
+                          </button>
+                        ) : props.updateState?.status === "available" && props.updateState.assetUrl ? (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            onClick={() => void api.updates.download().then(props.onUpdateState).catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            Download v{props.updateState.latestVersion}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost-button"
+                            disabled={props.updateState?.status === "checking" || props.updateState?.status === "downloading"}
+                            onClick={() => void api.updates.check(false).then(props.onUpdateState).catch((err) => props.onError(errorMessage(err)))}
+                          >
+                            {props.updateState?.status === "checking" ? <Loader2 size={13} className="spin" /> : null}
+                            {props.updateState?.status === "downloading" ? `Downloading ${props.updateState.progress}%` : "Check for updates"}
+                          </button>
+                        )}
+                        {props.updateState?.releaseUrl ? (
+                          <button type="button" className="link-button" onClick={() => void api.updates.openRelease().catch(() => {})}>
+                            Release <ExternalLink size={12} />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
                   <div className="settings-row">
                     <div>
