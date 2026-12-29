@@ -54,6 +54,16 @@ contextBridge.exposeInMainWorld("anyway", {
     replacePreview: (payload) => invoke("workspace:replacePreview", payload),
     deployReadiness: () => invoke("workspace:deployReadiness"),
     prHandoff: (payload) => invoke("workspace:prHandoff", payload),
+    designTokens: () => invoke("workspace:designTokens"),
+    workflows: () => invoke("workspace:workflows"),
+    importIssue: (reference) => invoke("issue:import", reference),
+    auditReview: (files) => invoke("review:audit", files),
+  },
+  queue: {
+    list: () => invoke("queue:list"),
+    add: (input) => invoke("queue:add", input),
+    updateStatus: (id, status) => invoke("queue:updateStatus", id, status),
+    remove: (id) => invoke("queue:remove", id),
   },
   worktrees: {
     list: () => invoke("worktrees:list"),

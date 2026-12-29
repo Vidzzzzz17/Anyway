@@ -23,6 +23,11 @@ import { previewWorkspaceReplace } from "./services/workspace-replace.mjs";
 import { buildPrHandoff } from "./services/pr-handoff.mjs";
 import { checkDeployReadiness } from "./services/deploy-readiness.mjs";
 import { AutoUpdater } from "./services/auto-updater.mjs";
+import { importGitHubIssue } from "./services/issue-task.mjs";
+import { auditProposedChanges } from "./services/review-audit.mjs";
+import { extractDesignTokens } from "./services/ui-tokens.mjs";
+import { listWorkflows } from "./services/workflows.mjs";
+import { createTaskQueueStore } from "./services/task-queue.mjs";
 import { PreviewServerManager } from "./services/preview-server.mjs";
 import { buildProjectGraph } from "./services/project-graph.mjs";
 
@@ -87,7 +92,7 @@ function createWindow() {
   return win;
 }
 
-function registerIpc(win, agentSessions, taskArtifacts, updater) {
+function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue) {
   const activeAgents = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
@@ -216,6 +221,7 @@ function registerIpc(win, agentSessions, taskArtifacts, updater) {
       buildProjectGraph,
       semanticSearch: (query, limit) => files.semanticSearch(query, limit),
       loadWorkspaceRules,
+      extractDesignTokens,
     }, {
       onStep: (step) => send("ai:progress", { ...step, sessionId: payload?.sessionId ?? null }),
     });
@@ -266,6 +272,40 @@ function registerIpc(win, agentSessions, taskArtifacts, updater) {
   handle("worktrees:remove", async (worktreePath, force, event) => {
     if (event.sender !== win.webContents) throw new Error("Worktree removal must come from the active Anyway window.");
     return removeTaskWorktree(files.getRoot(), worktreePath, { force: force === true });
+  });
+  handle("issue:import", async (reference, event) => {
+    if (event.sender !== win.webContents) throw new Error("Issue import must come from the active Anyway window.");
+    return importGitHubIssue(reference);
+  });
+  handle("review:audit", (proposedFiles, event) => {
+    if (event.sender !== win.webContents) throw new Error("Review audit must come from the active Anyway window.");
+    return auditProposedChanges(proposedFiles, files.getRoot() ?? "");
+  });
+  handle("workspace:designTokens", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Design tokens are only available to the active Anyway window.");
+    const workspace = files.getRoot();
+    if (!workspace) return { files: [], tokens: [], colors: [], hasDarkTheme: false, promptContext: "" };
+    return extractDesignTokens(workspace);
+  });
+  handle("workspace:workflows", async (event) => {
+    if (event.sender !== win.webContents) throw new Error("Workflows are only available to the active Anyway window.");
+    return listWorkflows(files.getRoot());
+  });
+  handle("queue:list", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue is only available to the active Anyway window.");
+    return taskQueue.list();
+  });
+  handle("queue:add", (input, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.add(input);
+  });
+  handle("queue:updateStatus", (id, status, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.updateStatus(String(id ?? ""), String(status ?? ""));
+  });
+  handle("queue:remove", (id, event) => {
+    if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
+    return taskQueue.remove(String(id ?? ""));
   });
   handle("ai:artifacts:get", (sessionId, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
@@ -370,6 +410,7 @@ function registerIpc(win, agentSessions, taskArtifacts, updater) {
         const root = files.getRoot() ?? "";
         const structuredPlan = buildStructuredPlan(result.plan, (result.files ?? []).map((f) => f.fileName));
         const changeLedger = buildChangeLedger(result.files ?? [], root, result.files?.length ? "proposed" : "accepted");
+        const reviewAudit = result.files?.length ? auditProposedChanges(result.files, root) : null;
         await taskArtifacts.savePlan(session.id, structuredPlan);
         await taskArtifacts.saveChanges(session.id, changeLedger);
         await taskArtifacts.saveCheckpoint(session.id, {
@@ -384,6 +425,7 @@ function registerIpc(win, agentSessions, taskArtifacts, updater) {
         result.sessionId = session.id;
         result.planSteps = structuredPlan;
         result.changeLedger = changeLedger;
+        result.reviewAudit = reviewAudit;
       }
       return result;
     } catch (error) {
@@ -490,6 +532,7 @@ app.whenReady().then(async () => {
   }
   const agentSessions = createAgentSessionStore(app.getPath("userData"));
   const taskArtifacts = createTaskArtifactStore(app.getPath("userData"));
+  const taskQueue = createTaskQueueStore(app.getPath("userData"));
   const updater = new AutoUpdater({
     currentVersion: app.getVersion(),
     downloadDir: path.join(app.getPath("userData"), "updates"),
@@ -501,7 +544,7 @@ app.whenReady().then(async () => {
   });
   await agentSessions.recoverInterrupted();
   mainWindow = createWindow();
-  registerIpc(mainWindow, agentSessions, taskArtifacts, updater);
+  registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue);
   if (app.isPackaged && !isSmoke) {
     setTimeout(() => { void updater.check({ includePrerelease: false }); }, 8_000).unref?.();
   }

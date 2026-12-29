@@ -139,6 +139,7 @@ export default function App() {
   const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
   const [researchSummary, setResearchSummary] = useState<ParallelResearch | null>(null);
   const [changeLedger, setChangeLedger] = useState<ChangeLedgerItem[]>([]);
+  const [reviewAudit, setReviewAudit] = useState<ReviewedProposal["reviewAudit"]>(null);
   const [verificationPlan, setVerificationPlan] = useState<VerificationPlan | null>(null);
   const [verifications, setVerifications] = useState<VerificationRecord[]>([]);
   const [blueprint, setBlueprint] = useState<ScaffoldBlueprint | null>(null);
@@ -1009,6 +1010,7 @@ export default function App() {
     setPlanSteps([]);
     setResearchSummary(null);
     setChangeLedger([]);
+    setReviewAudit(null);
     setVerificationPlan(null);
     setDiffState(null);
     const files: { name: string; content: string }[] = [];
@@ -1091,6 +1093,7 @@ export default function App() {
       if (result.sessionId) setActiveSessionId(result.sessionId);
       setPlanSteps(result.planSteps ?? []);
       setChangeLedger(result.changeLedger ?? []);
+      setReviewAudit(result.reviewAudit ?? null);
       if (result.files.length > 0 && rootRef.current?.root) {
         void api.workspace.verificationPlan(result.files.map((file) => file.fileName))
           .then((plan) => { if (agentRequestId.current === id) setVerificationPlan(plan); })
@@ -1771,6 +1774,7 @@ export default function App() {
               onTogglePlanStep={togglePlanStep}
               research={researchSummary}
               changeLedger={changeLedger}
+              reviewAudit={reviewAudit ?? null}
               verificationPlan={verificationPlan}
               verifications={verifications}
               onRunVerification={(kind) => setProjectTestOpen(kind)}
@@ -2044,6 +2048,7 @@ export default function App() {
           setAgentPhase("review");
           setSurface("editor");
           setDiffState(proposalDiff(next.files[0]));
+          void api.workspace.auditReview(next.files).then(setReviewAudit).catch(() => {});
         }}
         onNotice={setNotice}
       />

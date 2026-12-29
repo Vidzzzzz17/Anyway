@@ -197,6 +197,67 @@ export type DeployReadiness = {
   safetyNote: string;
 };
 
+export type ReviewAuditFinding = {
+  ruleId: string;
+  severity: "high" | "medium" | "low" | "info";
+  label: string;
+  file: string;
+  line: number;
+  excerpt: string;
+  note: string;
+};
+export type ReviewAudit = {
+  passed: boolean;
+  counts: { high: number; medium: number; low: number; total: number };
+  touchedTests: number;
+  findings: ReviewAuditFinding[];
+  summary: string;
+};
+export type IssueBrief = {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  labels: string[];
+  acceptanceCriteria: string[];
+  suggestedBranch: string;
+  prompt: string;
+};
+export type DesignToken = {
+  name: string;
+  value: string;
+  isColor: boolean;
+  source: string;
+};
+export type DesignTokenScan = {
+  files: string[];
+  tokens: DesignToken[];
+  colors: DesignToken[];
+  hasDarkTheme: boolean;
+  promptContext: string;
+};
+export type WorkflowEntry = {
+  id: string;
+  command: string;
+  name: string;
+  category: string;
+  description: string;
+  prompt: string;
+  source: string;
+};
+export type TaskQueueItem = {
+  id: string;
+  title: string;
+  prompt: string;
+  source: string;
+  branch: string | null;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Proposal = {
   summary: string;
   plan: string[];
@@ -205,6 +266,7 @@ export type Proposal = {
   sessionId?: string;
   planSteps?: PlanStep[];
   changeLedger?: ChangeLedgerItem[];
+  reviewAudit?: ReviewAudit | null;
 };
 
 export type ReviewedProposal = Omit<Proposal, "files"> & { files: ReviewedFile[]; renameToken?: string };
@@ -417,6 +479,16 @@ export type AnywayApi = {
     replacePreview: (payload: { query: string; replacement: string; matchCase?: boolean; wholeWord?: boolean }) => Promise<ReplacePreviewResult>;
     deployReadiness: () => Promise<DeployReadiness>;
     prHandoff: (payload?: { sessionId?: string | null; baseBranch?: string }) => Promise<PrHandoff>;
+    designTokens: () => Promise<DesignTokenScan>;
+    workflows: () => Promise<WorkflowEntry[]>;
+    importIssue: (reference: string) => Promise<IssueBrief>;
+    auditReview: (files: { fileName: string; before: { content: string }; content: string }[]) => Promise<ReviewAudit>;
+  };
+  queue: {
+    list: () => Promise<TaskQueueItem[]>;
+    add: (input: { title?: string; prompt: string; source?: string; branch?: string | null }) => Promise<TaskQueueItem>;
+    updateStatus: (id: string, status: TaskQueueItem["status"]) => Promise<TaskQueueItem | null>;
+    remove: (id: string) => Promise<boolean>;
   };
   worktrees: {
     list: () => Promise<WorktreeList>;

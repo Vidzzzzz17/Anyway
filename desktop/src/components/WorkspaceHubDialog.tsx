@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, GitBranch, Layers, Plus, Replace, Rocket, Trash2, X } from "lucide-react";
+import { Check, Copy, GitBranch, Layers, ListTodo, Palette, Play, Plus, Replace, Rocket, Trash2, Workflow, X } from "lucide-react";
 import {
   api,
   errorMessage,
   type AgentSession,
   type DeployReadiness,
+  type DesignTokenScan,
+  type IssueBrief,
   type PrHandoff,
   type ReplacePreviewResult,
   type ReviewedProposal,
   type TaskArtifact,
+  type TaskQueueItem,
+  type WorkflowEntry,
   type WorkspaceRules,
   type WorktreeList,
 } from "../bridge";
 
-type HubTab = "tasks" | "worktrees" | "replace" | "ship";
+type HubTab = "tasks" | "queue" | "workflows" | "design" | "worktrees" | "replace" | "ship";
 
 type Props = {
   open: boolean;
@@ -40,6 +44,12 @@ export function WorkspaceHubDialog(props: Props) {
   const [prDraft, setPrDraft] = useState<PrHandoff | null>(null);
   const [deploy, setDeploy] = useState<DeployReadiness | null>(null);
   const [rules, setRules] = useState<WorkspaceRules | null>(null);
+  const [queueItems, setQueueItems] = useState<TaskQueueItem[]>([]);
+  const [queueInput, setQueueInput] = useState("");
+  const [issueRef, setIssueRef] = useState("");
+  const [issueBrief, setIssueBrief] = useState<IssueBrief | null>(null);
+  const [workflows, setWorkflows] = useState<WorkflowEntry[]>([]);
+  const [designTokens, setDesignTokens] = useState<DesignTokenScan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +71,24 @@ export function WorkspaceHubDialog(props: Props) {
       setBusy(true);
       api.worktrees.list()
         .then(setWorktrees)
+        .catch((err) => setError(errorMessage(err)))
+        .finally(() => setBusy(false));
+    } else if (tab === "queue") {
+      setBusy(true);
+      api.queue.list()
+        .then(setQueueItems)
+        .catch((err) => setError(errorMessage(err)))
+        .finally(() => setBusy(false));
+    } else if (tab === "workflows") {
+      setBusy(true);
+      api.workspace.workflows()
+        .then(setWorkflows)
+        .catch((err) => setError(errorMessage(err)))
+        .finally(() => setBusy(false));
+    } else if (tab === "design") {
+      setBusy(true);
+      api.workspace.designTokens()
+        .then(setDesignTokens)
         .catch((err) => setError(errorMessage(err)))
         .finally(() => setBusy(false));
     } else if (tab === "ship") {
@@ -140,6 +168,36 @@ export function WorkspaceHubDialog(props: Props) {
     }
   };
 
+  const importIssue = async () => {
+    if (!issueRef.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const brief = await api.workspace.importIssue(issueRef.trim());
+      setIssueBrief(brief);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addQueueTask = async (prompt: string, title?: string, source = "manual", branch?: string | null) => {
+    if (!prompt.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.queue.add({ prompt, title, source, branch });
+      setQueueInput("");
+      setQueueItems(await api.queue.list());
+      props.onNotice("Added task to queue.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const reviewReplaceInEditor = () => {
     if (!replacePreview || !replacePreview.files.length) return;
     props.onOpenReplaceProposal({
@@ -171,6 +229,15 @@ export function WorkspaceHubDialog(props: Props) {
         <div className="hub-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "tasks"} className={`hub-tab${tab === "tasks" ? " is-active" : ""}`} onClick={() => setTab("tasks")}>
             <Layers size={13} /> Tasks
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "queue"} className={`hub-tab${tab === "queue" ? " is-active" : ""}`} onClick={() => setTab("queue")}>
+            <ListTodo size={13} /> Queue
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "workflows"} className={`hub-tab${tab === "workflows" ? " is-active" : ""}`} onClick={() => setTab("workflows")}>
+            <Workflow size={13} /> Workflows
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "design"} className={`hub-tab${tab === "design" ? " is-active" : ""}`} onClick={() => setTab("design")}>
+            <Palette size={13} /> Design
           </button>
           <button type="button" role="tab" aria-selected={tab === "worktrees"} className={`hub-tab${tab === "worktrees" ? " is-active" : ""}`} onClick={() => setTab("worktrees")}>
             <GitBranch size={13} /> Worktrees
@@ -215,6 +282,128 @@ export function WorkspaceHubDialog(props: Props) {
                   </div>
                 );
               })}
+            </div>
+          ) : null}
+
+          {tab === "queue" ? (
+            <div className="hub-section">
+              <p className="hub-note">Import a public GitHub issue or queue engineering tasks. Tasks never execute silently until you click Run.</p>
+              <div className="hub-inline-form">
+                <input
+                  value={issueRef}
+                  placeholder="GitHub issue URL or owner/repo#123"
+                  onChange={(event) => setIssueRef(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") void importIssue(); }}
+                />
+                <button type="button" className="ghost-button" disabled={busy || !issueRef.trim()} onClick={() => void importIssue()}>
+                  Import issue
+                </button>
+              </div>
+              {issueBrief ? (
+                <div className="hub-block">
+                  <div className="hub-block-head">
+                    <strong>#{issueBrief.number} · {issueBrief.title}</strong>
+                    <span className="hub-pill is-info">{issueBrief.state}</span>
+                  </div>
+                  <div className="hub-row-meta">Suggested branch: <code>{issueBrief.suggestedBranch}</code></div>
+                  <div className="hub-block-actions">
+                    <button type="button" className="primary-button" onClick={() => { props.onClose(); props.onResumeTask(issueBrief.prompt); }}>
+                      <Play size={12} /> Run in Agent
+                    </button>
+                    <button type="button" className="chip-button" onClick={() => void addQueueTask(issueBrief.prompt, `#${issueBrief.number} ${issueBrief.title}`, "github-issue", issueBrief.suggestedBranch)}>
+                      <Plus size={12} /> Add to queue
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              <div className="hub-inline-form">
+                <input
+                  value={queueInput}
+                  placeholder="Queue a new task…"
+                  onChange={(event) => setQueueInput(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") void addQueueTask(queueInput); }}
+                />
+                <button type="button" className="primary-button" disabled={busy || queueInput.trim().length < 4} onClick={() => void addQueueTask(queueInput)}>
+                  <Plus size={13} /> Queue
+                </button>
+              </div>
+              {queueItems.length === 0 ? <p className="hub-muted">Your task queue is empty.</p> : null}
+              {queueItems.map((item) => (
+                <div className="hub-row" key={item.id}>
+                  <div className="hub-row-main">
+                    <span className="hub-row-title">{item.title}</span>
+                    <span className="hub-row-meta">{item.status} · {item.source}{item.branch ? ` · ${item.branch}` : ""}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="chip-button"
+                    onClick={() => {
+                      void api.queue.updateStatus(item.id, "running").catch(() => {});
+                      props.onClose();
+                      props.onResumeTask(item.prompt);
+                    }}
+                  >
+                    <Play size={11} /> Run
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Remove from queue"
+                    onClick={() => void api.queue.remove(item.id).then(() => api.queue.list()).then(setQueueItems).catch(() => {})}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {tab === "workflows" ? (
+            <div className="hub-section">
+              <p className="hub-note">Reusable engineering playbooks. Add custom markdown files under <code>.anyway/workflows/*.md</code>.</p>
+              {workflows.map((wf) => (
+                <div className="hub-row" key={wf.id}>
+                  <div className="hub-row-main">
+                    <span className="hub-row-title"><code>{wf.command}</code> · {wf.name}</span>
+                    <span className="hub-row-meta">{wf.category} · {wf.description}</span>
+                  </div>
+                  <button type="button" className="chip-button" onClick={() => { props.onClose(); props.onResumeTask(wf.prompt); }}>
+                    Run
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {tab === "design" ? (
+            <div className="hub-section">
+              <p className="hub-note">Live CSS custom properties detected in your workspace. Passed automatically to the Designer specialist.</p>
+              {designTokens ? (
+                <>
+                  <div className="hub-row-meta">
+                    {designTokens.tokens.length} tokens in {designTokens.files.length} stylesheet{designTokens.files.length === 1 ? "" : "s"}
+                    {designTokens.hasDarkTheme ? " · Dark theme detected" : ""}
+                  </div>
+                  <div className="token-grid">
+                    {designTokens.colors.map((token) => (
+                      <button
+                        type="button"
+                        key={token.name}
+                        className="token-card"
+                        title={`Copy var(${token.name}) from ${token.source}`}
+                        onClick={() => void copyText(`var(${token.name})`, token.name)}
+                      >
+                        <span className="token-swatch" style={{ background: token.value }} />
+                        <span className="token-name">{token.name}</span>
+                        <span className="token-val">{token.value}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {designTokens.colors.length === 0 ? <p className="hub-muted">No CSS color custom properties found yet.</p> : null}
+                </>
+              ) : (
+                <p className="hub-muted">Scanning stylesheets…</p>
+              )}
             </div>
           ) : null}
 

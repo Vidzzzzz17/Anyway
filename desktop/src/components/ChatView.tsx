@@ -29,6 +29,7 @@ import {
   type PlanStep,
   type PlanStepStatus,
   type ProposedFile,
+  type ReviewAudit,
   type ScaffoldBlueprint,
   type VerificationPlan,
   type VerificationRecord,
@@ -49,6 +50,7 @@ type Props = {
   onTogglePlanStep: (stepId: string, next: PlanStepStatus) => void;
   research: ParallelResearch | null;
   changeLedger: ChangeLedgerItem[];
+  reviewAudit: ReviewAudit | null;
   verificationPlan: VerificationPlan | null;
   verifications: VerificationRecord[];
   onRunVerification: (kind: "test" | "typecheck") => void;
@@ -378,6 +380,24 @@ export function ChatView(props: Props) {
                     );
                   })}
                 </ol>
+                {props.reviewAudit ? (
+                  <div className={`audit-strip is-${props.reviewAudit.passed ? "pass" : "fail"}`} aria-label="Static safety audit">
+                    <div className="audit-strip-head">
+                      <strong>Static safety audit</strong>
+                      <span>{props.reviewAudit.summary}</span>
+                    </div>
+                    {props.reviewAudit.touchedTests > 0 ? (
+                      <div className="audit-note">Touches {props.reviewAudit.touchedTests} test file{props.reviewAudit.touchedTests === 1 ? "" : "s"} — confirm assertions are not weakened.</div>
+                    ) : null}
+                    {props.reviewAudit.findings.slice(0, 5).map((finding, index) => (
+                      <div className="audit-finding" key={`${finding.ruleId}-${index}`}>
+                        <span className={`hub-pill is-${finding.severity === "high" ? "fail" : finding.severity === "medium" ? "warn" : "info"}`}>{finding.severity}</span>
+                        <span>{finding.label}</span>
+                        <span className="audit-loc">{finding.file}:{finding.line}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {props.verificationPlan && props.verificationPlan.checks.length > 0 ? (
                   <div className="verify-strip">
                     <span className="verify-strip-label">Suggested checks</span>

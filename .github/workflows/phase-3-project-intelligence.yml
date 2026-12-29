@@ -36,5 +36,6 @@ jobs:
       - run: npm run test:semantic-index
       - run: npm run test:unified
       - run: npm run test:wave2
+      - run: npm run test:wave3
       - run: npm run typecheck
       - run: npm run build
