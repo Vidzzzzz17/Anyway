@@ -5,11 +5,14 @@ on:
   push:
     branches:
       - main
+      - v0/codex-cursor-redesign
     paths:
       - "desktop/**"
-      - ".github/workflows/desktop-installers.yml"
     tags:
       - "v*"
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -19,6 +22,8 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,6 +48,8 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22

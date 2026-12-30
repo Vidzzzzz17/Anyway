@@ -42,3 +42,8 @@ desktop/dist
 .env
 .env.*
 !.env.example
+
+# Test output and downloaded local models
+coverage/
+*.gguf
+.smoke-tools/

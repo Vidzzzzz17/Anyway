@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an improvement to Anyway.
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What workflow or problem needs improvement?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: implications
+    attributes:
+      label: Privacy, security, compatibility or cost implications

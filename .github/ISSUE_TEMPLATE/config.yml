@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation and support
+    url: https://github.com/Vidzzzzz17/Anyway/blob/v0/codex-cursor-redesign/SUPPORT.md
+    about: Setup, troubleshooting and release status.
+  - name: Security vulnerabilities
+    url: https://github.com/Vidzzzzz17/Anyway/security
+    about: Use private vulnerability reporting and do not disclose sensitive details in issues.

@@ -1,0 +1,60 @@
+name: Repository checks
+
+on:
+  push:
+    branches: ["v0/codex-cursor-redesign"]
+    paths: ["**/*.md", "LICENSE", "NOTICE", ".github/**", "scripts/**", "src/**", "desktop/**", "package.json", "bun.lock", "vite.config.ts", "tsconfig.json", "vitest.config.ts"]
+  pull_request:
+    paths: ["**/*.md", "LICENSE", "NOTICE", ".github/**", "scripts/**", "src/**", "desktop/**", "package.json", "bun.lock", "vite.config.ts", "tsconfig.json", "vitest.config.ts"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-docs.mjs
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+      - run: bun run build
+      - run: bunx tsc --noEmit
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --experimental-strip-types --test
+      - run: npm run build

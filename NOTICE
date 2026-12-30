@@ -1,0 +1,11 @@
+Anyway
+Copyright 2026 Anyway contributors
+
+Anyway is an independent product developed under Substrate. It is not affiliated
+with or endorsed by Cursor, Anysphere, OpenAI, or Microsoft. Third-party names and
+marks belong to their respective owners.
+
+Apache-2.0 applies to project-owned source. Third-party libraries, models, fonts,
+artwork and other assets retain their separate terms and notices. Preserve the
+relevant upstream attributions when redistributing source or binaries. Consult
+docs/licensing.md and review the actual packaged dependency inventory.
