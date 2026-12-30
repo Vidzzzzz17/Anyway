@@ -6,8 +6,6 @@
 
 Review the change. Understand the code. Ship with confidence.
 
-[Website](https://anyway.substrate.vercel.app/) · [Open workspace](https://anyway.substrate.vercel.app/app) · [Download preview](https://github.com/Vidzzzzz17/Anyway/releases/tag/windows-preview-0.1.2) · [Documentation](docs/index.md)
-
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-171717?style=flat-square)](LICENSE)
 [![Repository checks](https://github.com/Vidzzzzz17/Anyway/actions/workflows/repository-checks.yml/badge.svg?branch=v0%2Fcodex-cursor-redesign)](https://github.com/Vidzzzzz17/Anyway/actions)
 [![Windows preview](https://img.shields.io/badge/Windows-preview%200.1.2-2563eb?style=flat-square)](https://github.com/Vidzzzzz17/Anyway/releases/tag/windows-preview-0.1.2)
