@@ -8,7 +8,7 @@ Anyway includes a publicly hosted browser workspace with optional identity route
 
 **Do not expose credentials, security findings, exploit steps, or private user files in public issues.**
 
-Use [GitHub Security](https://github.com/Vidzzzzz17/Anyway/security) → **Report a vulnerability** when private reporting is enabled. If it is unavailable, contact the repository owner through a verified private channel to arrange a safe reporting route. Include the affected version or commit, platform, minimal sanitized reproduction, expected/observed behavior, and potential impact. Use disposable workspaces/accounts. Maintainers will assess reports as practical and coordinate disclosure.
+Private vulnerability reporting is enabled. Use [GitHub Security](https://github.com/Vidzzzzz17/Anyway/security) → **Report a vulnerability** as a community reporter. If it is unavailable, contact the repository owner through a verified private channel to arrange a safe reporting route. Include the affected version or commit, platform, minimal sanitized reproduction, expected/observed behavior, and potential impact. Use disposable workspaces/accounts. Maintainers will assess reports as practical and coordinate disclosure.
 
 ## Security boundaries and invariants
 
@@ -27,6 +27,10 @@ Use [GitHub Security](https://github.com/Vidzzzzz17/Anyway/security) → **Repor
 ## Reportable findings
 
 Report authorization bypass, IPC origin/argument failures, unexpected file modification or loss, workspace boundary escape, command injection, secret exposure, cross-session access, OAuth replay/redirect flaws, unsafe external navigation, provider data leakage, and compromised dependencies/releases. Evaluate realistic reachability, data exposure, privileges and consequences. Tests and security settings are evidence, not proof that a boundary cannot fail.
+
+## Repository security controls
+
+Private vulnerability reporting, dependency graph, Dependabot alerts, secret scanning, push protection and default CodeQL scanning are enabled. Automated findings require review and are not an independent security assessment.
 
 ## Known limitations
 
