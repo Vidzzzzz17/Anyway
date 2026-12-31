@@ -123,7 +123,7 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
     const view = document.createElement("webview") as GuestView;
     view.setAttribute("src", state.url);
     view.setAttribute("webpreferences", "contextIsolation=yes,nodeIntegration=no,sandbox=yes");
-    view.setAttribute("allowpopups", "false");
+    // Disallow popups by leaving the boolean allowpopups attribute unset.
     view.className = "preview-webview";
     const onReady = () => {
       view.executeJavaScript(selectionScript).catch(() => {});
@@ -237,7 +237,7 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
         <div className="preview-empty">
           <div className="preview-empty-icon"><Monitor size={19} /></div>
           <h2>{state.status === "starting" ? "Starting your app" : state.status === "stopping" ? "Stopping preview" : "Your app preview"}</h2>
-          <p>{state.status === "starting" ? "Anyway is launching the project's dev script and waiting for it to respond." : state.status === "stopping" ? "Closing the local development server." : "Run the project's dev script to see the app here. Anyway keeps the preview local to this workspace."}</p>
+          <p>{state.status === "starting" ? "Anyway is launching the project's dev script and waiting for it to respond." : state.status === "stopping" ? "Closing the local development server." : "Preview a local index.html or start your project’s dev script."}</p>
           {state.status === "stopped" || state.status === "error" ? (
             <button type="button" className="preview-start-button" onClick={onStart} disabled={!rootName}><Play size={12} /> Start local preview</button>
           ) : null}

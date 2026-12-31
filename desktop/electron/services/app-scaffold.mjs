@@ -293,7 +293,7 @@ export async function planAppScaffold(workspace, prompt) {
     files,
     previewHint: inspection.hasDevScript
       ? "Run Start preview after reviewing changes to inspect the app live."
-      : "No dev script found yet; add a local server or open index.html directly.",
+      : "Open App preview and start the local HTML preview after accepting the starter.",
     safetyNote: "Blueprint only. No files are written until you explicitly review and apply.",
   };
 }

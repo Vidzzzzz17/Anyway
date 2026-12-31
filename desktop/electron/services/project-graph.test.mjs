@@ -57,7 +57,7 @@ test("does not follow workspace symlinks", async (t) => {
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-outside-"));
   t.after(() => fs.rm(outside, { recursive: true, force: true }));
   await fs.writeFile(path.join(outside, "secret.ts"), "export const secret = true;");
-  await fs.symlink(outside, path.join(root, "linked"), "dir");
+  await fs.symlink(outside, path.join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
   const graph = await buildProjectGraph(root);
   assert.ok(!graph.nodes.some((node) => node.id.includes("secret")));
 });

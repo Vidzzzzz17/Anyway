@@ -18,6 +18,7 @@ function normalizeRel(root, filePath) {
  * Myers-style prefix/suffix trim + multiset fallback for very large files.
  */
 export function computeLineDelta(beforeText, afterText) {
+  if (beforeText === "" && afterText) return { added: afterText.replace(/\r?\n$/, "").split("\n").length, removed: 0 };
   const before = String(beforeText ?? "").replace(/\r\n/g, "\n").split("\n");
   const after = String(afterText ?? "").replace(/\r\n/g, "\n").split("\n");
   if (beforeText === afterText) return { added: 0, removed: 0 };

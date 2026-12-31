@@ -26,7 +26,7 @@ type Props = {
   rootName: string | null;
   activeSessionId: string | null;
   onClose: () => void;
-  onResumeTask: (request: string) => void;
+  onResumeTask: (request: string, mode?: "Plan" | "Agent", isolated?: boolean) => void;
   onOpenFolderAt: (dir: string) => void;
   onOpenReplaceProposal: (proposal: ReviewedProposal) => void;
   onNotice: (message: string) => void;
@@ -346,7 +346,7 @@ export function WorkspaceHubDialog(props: Props) {
 
           {tab === "tasks" ? (
             <div className="hub-section">
-              <p className="hub-note">Local task sessions with persisted plan steps, change ledgers, and observed verification evidence.</p>
+              <p className="hub-note">Tasks from this folder. Open a draft to review the request before running it again.</p>
               {busy ? <p className="hub-muted">Loading tasks…</p> : null}
               {!busy && sessions.length === 0 ? <p className="hub-muted">No task sessions recorded yet.</p> : null}
               {sessions.map((session) => {
@@ -356,9 +356,10 @@ export function WorkspaceHubDialog(props: Props) {
                 return (
                   <div className="hub-row" key={session.id}>
                     <div className="hub-row-main">
-                      <span className="hub-row-title">{session.request}</span>
+                      <span className="hub-row-title">{session.request.split("\n\nRead-only parallel research brief")[0]}</span>
+                      {session.result?.summary && <span className="hub-row-meta">{session.result.summary}</span>}
                       <span className="hub-row-meta">
-                        {session.status} · {session.mode}
+                        {session.status} · {session.mode === "Agent" ? "Build" : "Plan"}{session.promptOnly ? " · Prompt only" : ""}
                         {artifact?.plan?.length ? ` · ${artifact.plan.filter((s) => s.status === "done").length}/${artifact.plan.length} steps` : ""}
                         {artifact?.changes?.length ? ` · ${artifact.changes.length} files` : ""}
                         {passed ? ` · ${passed} passed` : ""}
@@ -366,8 +367,8 @@ export function WorkspaceHubDialog(props: Props) {
                       </span>
                     </div>
                     {session.status !== "running" ? (
-                      <button type="button" className="chip-button" onClick={() => { props.onClose(); props.onResumeTask(session.request); }}>
-                        Resume
+                      <button type="button" className="chip-button" onClick={() => { props.onClose(); props.onResumeTask(session.request, session.mode, session.promptOnly); }}>
+                        Open draft
                       </button>
                     ) : null}
                   </div>
@@ -399,7 +400,7 @@ export function WorkspaceHubDialog(props: Props) {
                   <div className="hub-row-meta">Suggested branch: <code>{issueBrief.suggestedBranch}</code></div>
                   <div className="hub-block-actions">
                     <button type="button" className="primary-button" onClick={() => { props.onClose(); props.onResumeTask(issueBrief.prompt); }}>
-                      <Play size={12} /> Run in Agent
+                      <Play size={12} /> Open draft
                     </button>
                     <button type="button" className="chip-button" onClick={() => void addQueueTask(issueBrief.prompt, `#${issueBrief.number} ${issueBrief.title}`, "github-issue", issueBrief.suggestedBranch)}>
                       <Plus size={12} /> Add to queue
@@ -429,12 +430,11 @@ export function WorkspaceHubDialog(props: Props) {
                     type="button"
                     className="chip-button"
                     onClick={() => {
-                      void api.queue.updateStatus(item.id, "running").catch(() => {});
                       props.onClose();
                       props.onResumeTask(item.prompt);
                     }}
                   >
-                    <Play size={11} /> Run
+                    <Play size={11} /> Open draft
                   </button>
                   <button
                     type="button"
@@ -459,7 +459,7 @@ export function WorkspaceHubDialog(props: Props) {
                     <span className="hub-row-meta">{wf.category} · {wf.description}</span>
                   </div>
                   <button type="button" className="chip-button" onClick={() => { props.onClose(); props.onResumeTask(wf.prompt); }}>
-                    Run
+                    Open draft
                   </button>
                 </div>
               ))}

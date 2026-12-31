@@ -1,3 +1,4 @@
+import { stopWindowsTree } from "./windows-stop.mjs";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -177,7 +178,7 @@ export class ProjectTestRunner {
           child.stdout.destroy();
           child.stderr.destroy();
           finish(state.reason, null);
-        }, 3_000);
+        }, isWindows ? 5500 : 3000);
       };
       child.once("error", (error) => { onOutput(error.message); finish(state.reason ?? "error", null); });
       child.once("close", (code) => finish(state.reason ?? (code === 0 ? "passed" : "failed"), code));
@@ -192,12 +193,7 @@ export class ProjectTestRunner {
     const child = state.child;
     if (!child?.pid) return true;
     if (isWindows) {
-      const winRoot = process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows";
-      const killer = spawn(path.join(winRoot, "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], {
-        shell: false, windowsHide: true, stdio: "ignore",
-      });
-      killer.on("error", () => child.kill());
-      killer.on("exit", (code) => { if (code !== 0) child.kill(); });
+      stopWindowsTree(child);
     } else {
       try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill(); }
     }

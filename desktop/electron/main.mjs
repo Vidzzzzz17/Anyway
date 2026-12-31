@@ -12,6 +12,7 @@ import { ProjectTestRunner } from "./services/project-test.mjs";
 import { ProjectDebugger } from "./services/project-debugger.mjs";
 import * as ai from "./services/ai.mjs";
 import * as settings from "./services/settings.mjs";
+import { scopeRequest, literalFile } from "./services/request-policy.mjs";
 import { createAgentSessionStore } from "./services/agent-sessions.mjs";
 import { createTaskArtifactStore } from "./services/task-artifacts.mjs";
 import { buildStructuredPlan, runParallelResearch } from "./services/agent-orchestrator.mjs";
@@ -219,12 +220,13 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
     if (!workspace) throw new Error("Open a workspace before running project research.");
     return runParallelResearch(payload, {
       getRoot: files.getRoot,
+      inspectWorkspace,
       buildProjectGraph,
       semanticSearch: (query, limit) => files.semanticSearch(query, limit),
       loadWorkspaceRules,
       extractDesignTokens,
     }, {
-      onStep: (step) => send("ai:progress", { ...step, sessionId: payload?.sessionId ?? null }),
+      onStep: (step) => send("ai:progress", { ...step, runId: payload?.runId, sessionId: payload?.sessionId ?? null }),
     });
   });
   handle("workspace:verificationPlan", async (changedFiles, event) => {
@@ -258,8 +260,8 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
   handle("workspace:prHandoff", async (payload, event) => {
     if (event.sender !== win.webContents) throw new Error("PR handoff must come from the active Anyway window.");
     const workspace = files.getRoot();
-    const session = payload?.sessionId ? await agentSessions.get(String(payload.sessionId)) : null;
-    const artifact = payload?.sessionId ? await taskArtifacts.get(String(payload.sessionId)) : null;
+    const session = payload?.sessionId ? await agentSessions.get(String(payload.sessionId), workspace) : null;
+    const artifact = session ? await taskArtifacts.get(String(payload.sessionId)) : null;
     return buildPrHandoff({ workspace, session, artifact, baseBranch: payload?.baseBranch || "main" });
   });
   handle("worktrees:list", async (event) => {
@@ -294,39 +296,51 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
   });
   handle("queue:list", (event) => {
     if (event.sender !== win.webContents) throw new Error("Task queue is only available to the active Anyway window.");
-    return taskQueue.list();
+    return taskQueue.list(files.getRoot() ?? "");
   });
   handle("queue:add", (input, event) => {
     if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
-    return taskQueue.add(input);
+    return taskQueue.add({ ...input, project: files.getRoot() ?? "" });
   });
   handle("queue:updateStatus", (id, status, event) => {
     if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
-    return taskQueue.updateStatus(String(id ?? ""), String(status ?? ""));
+    return taskQueue.updateStatus(String(id ?? ""), String(status ?? ""), files.getRoot() ?? "");
   });
   handle("queue:remove", (id, event) => {
     if (event.sender !== win.webContents) throw new Error("Task queue edits must come from the active Anyway window.");
-    return taskQueue.remove(String(id ?? ""));
+    return taskQueue.remove(String(id ?? ""), files.getRoot() ?? "");
   });
   handle("ai:artifacts:get", (sessionId, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
-    return taskArtifacts.get(sessionId);
+    return agentSessions.get(sessionId, files.getRoot() ?? "").then((session) => session ? taskArtifacts.get(sessionId) : null);
   });
   handle("ai:artifacts:list", (limit, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
-    return taskArtifacts.list(limit);
+    return agentSessions.list(limit, files.getRoot() ?? "").then(async (sessions) => {
+      const ids = new Set(sessions.map((session) => session.id));
+      return (await taskArtifacts.list(100)).filter((item) => ids.has(item.sessionId));
+    });
   });
   handle("ai:artifacts:updatePlanStep", (sessionId, stepId, status, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
-    return taskArtifacts.updatePlanStep(sessionId, stepId, status);
+    return agentSessions.get(sessionId, files.getRoot() ?? "").then((session) => {
+      if (!session) throw new Error("This task belongs to a different workspace.");
+      return taskArtifacts.updatePlanStep(sessionId, stepId, status);
+    });
   });
   handle("ai:artifacts:saveChanges", (sessionId, changes, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
-    return taskArtifacts.saveChanges(sessionId, changes);
+    return agentSessions.get(sessionId, files.getRoot() ?? "").then((session) => {
+      if (!session) throw new Error("This task belongs to a different workspace.");
+      return taskArtifacts.saveChanges(sessionId, changes);
+    });
   });
   handle("ai:artifacts:recordVerification", (sessionId, entry, event) => {
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
-    return taskArtifacts.recordVerification(sessionId, entry);
+    return agentSessions.get(sessionId, files.getRoot() ?? "").then((session) => {
+      if (!session) throw new Error("This task belongs to a different workspace.");
+      return taskArtifacts.recordVerification(sessionId, entry);
+    });
   });
 
   handle("git:status", () => git.status());
@@ -385,6 +399,8 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
 
   handle("ai:propose", (payload) => ai.propose(payload));
   handle("ai:agent", async (payload, event) => {
+    payload = scopeRequest(payload);
+    const workspace = files.getNavigationWorkspace();
     const owner = event.sender.id;
     if (activeAgents.has(owner)) throw new Error("Anyway is already working on a task in this window.");
     const controller = new AbortController();
@@ -398,15 +414,19 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
           request: payload?.request,
           mode: payload?.mode,
           project: files.getRoot() ?? "",
-          provider: payload?.provider,
-          model: payload?.model,
+          provider: payload.mode === "Agent" && literalFile(payload.request) ? "local" : payload.provider,
+          model: payload.mode === "Agent" && literalFile(payload.request) ? "Exact text" : payload.model,
+          promptOnly: payload.promptOnly,
         });
-        event.sender.send("ai:progress", { kind: "note", label: "Task session created", sessionId: session.id });
+        event.sender.send("ai:progress", { kind: "note", label: "Task session created", runId: payload.runId, sessionId: session.id });
       }
+      if (workspace !== files.getNavigationWorkspace()) throw new Error("Workspace changed. Start the request again.");
       const result = await ai.agentPropose(payload, async (step) => {
         if (session) await agentSessions.checkpoint(session.id, step);
-        if (!event.sender.isDestroyed()) event.sender.send("ai:progress", { ...step, sessionId: session?.id ?? null });
+        if (!event.sender.isDestroyed()) event.sender.send("ai:progress", { ...step, runId: payload.runId, sessionId: session?.id ?? null });
       }, controller.signal);
+      controller.signal.throwIfAborted();
+      if (workspace !== files.getNavigationWorkspace()) throw new Error("Workspace changed. Start the request again.");
       if (session) {
         const root = files.getRoot() ?? "";
         const structuredPlan = buildStructuredPlan(result.plan, (result.files ?? []).map((f) => f.fileName));
@@ -453,8 +473,8 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
     controller.abort();
     return { cancelled: true };
   });
-  handle("ai:sessions:list", (limit) => agentSessions.list(limit));
-  handle("ai:sessions:get", (id) => agentSessions.get(String(id ?? "")));
+  handle("ai:sessions:list", (limit) => agentSessions.list(limit, files.getRoot() ?? ""));
+  handle("ai:sessions:get", (id) => agentSessions.get(String(id ?? ""), files.getRoot() ?? ""));
   handle("ai:test", (payload) => ai.test(payload));
   let completion = null;
   handle("ai:complete", async (payload, event) => {

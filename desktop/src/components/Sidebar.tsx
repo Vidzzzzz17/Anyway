@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   ArrowLeft,
-  Box,
+  ListChecks,
+  Monitor,
+  MessageSquare,
   Check,
   ChevronDown,
   ChevronRight,
@@ -37,7 +39,10 @@ type Props = {
   onOpenFolder: () => void;
   onNewChat: () => void;
   onOpenSettings: () => void;
-  onAutomations: () => void;
+  onOpenHub: () => void;
+  onPreview: () => void;
+  onCurrentTask: () => void;
+  taskLabel: string | null;
   onView: (view: SidebarView) => void;
   onToggleDir: (path: string) => void;
   onOpenFile: (path: string) => void;
@@ -147,7 +152,6 @@ function GitRow({ file, onOpen }: { file: GitStatus["files"][number]; onOpen: ()
 }
 
 export function Sidebar(props: Props) {
-  const [promo, setPromo] = useState(true);
   const changed = props.git?.files.length ?? 0;
   const staged = useMemo(() => props.git?.files.filter((file) => file.staged) ?? [], [props.git]);
   const unstaged = useMemo(() => props.git?.files.filter((file) => !file.staged) ?? [], [props.git]);
@@ -176,24 +180,31 @@ export function Sidebar(props: Props) {
       {props.view === "files" ? (
         <>
           <nav className="sb-nav">
-            <button type="button" className={`sb-nav-item${props.chatActive ? " is-active" : ""}`} onClick={props.onNewChat}>
+            <button type="button" className={`sb-nav-item${props.chatActive && !props.taskLabel ? " is-active" : ""}`} onClick={props.onNewChat}>
               <MessageSquarePlus size={15} />
               <span>New Chat</span>
             </button>
-            <button type="button" className="sb-nav-item" onClick={props.onAutomations}>
-              <Box size={15} />
-              <span>Automations</span>
-              <span className="sb-soon">Soon</span>
-            </button>
-            <button type="button" className="sb-nav-item" onClick={props.onOpenSettings}>
-              <SlidersHorizontal size={15} />
-              <span>Customize</span>
-            </button>
+            {props.taskLabel && (
+              <button type="button" className={`sb-nav-item${props.chatActive ? " is-active" : ""}`} onClick={props.onCurrentTask}>
+                <MessageSquare size={15} />
+                <span>{props.taskLabel}</span>
+              </button>
+            )}
+            {props.rootPath && <>
+              <button type="button" className="sb-nav-item" onClick={props.onOpenHub}>
+                <ListChecks size={15} />
+                <span>Workspace Hub</span>
+              </button>
+              <button type="button" className="sb-nav-item" onClick={props.onPreview}>
+                <Monitor size={15} />
+                <span>App preview</span>
+              </button>
+            </>}
           </nav>
 
           <div className="sb-section">
             <div className="sb-section-head">
-              <span>Repositories</span>
+              <span>Files</span>
               <div className="sb-section-actions">
                 {props.rootPath ? (
                   <>
@@ -255,33 +266,14 @@ export function Sidebar(props: Props) {
           </div>
 
           <div className="sb-foot">
-            {promo ? (
-              <div className="sb-promo">
-                <div className="sb-promo-head">
-                  <span>Anyway Desktop</span>
-                  <button type="button" className="icon-button" title="Dismiss" onClick={() => setPromo(false)}>
-                    <X size={13} />
-                  </button>
-                </div>
-                <div className="sb-promo-art">
-                  <img src="./icon.png" alt="" draggable={false} />
-                </div>
-                <p>Free local and hosted models are built in. Pick one in the chat composer.</p>
-                <button type="button" className="sb-promo-button" onClick={props.onOpenSettings}>
-                  Manage models
-                </button>
-              </div>
-            ) : null}
-            <div className="sb-user">
+            <button type="button" className="sb-user" onClick={props.onOpenSettings}>
               <span className="sb-avatar">A</span>
               <div className="sb-user-text">
-                <span>Local workspace</span>
+                <span>Models &amp; settings</span>
                 <span className="sb-user-sub">{props.modelName ?? "Choose a model"}</span>
               </div>
-              <button type="button" className="icon-button" title="Settings (Ctrl+,)" onClick={props.onOpenSettings}>
-                <Settings size={14} />
-              </button>
-            </div>
+              <Settings size={14} />
+            </button>
           </div>
         </>
       ) : null}

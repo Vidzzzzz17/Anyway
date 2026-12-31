@@ -1,4 +1,5 @@
 import path from "node:path";
+import { promptOnly } from "./request-policy.mjs";
 
 const UI_FILE = /\.(?:[jt]sx|css|scss|sass|less|html?|vue|svelte|astro)$/i;
 const TEST_FILE = /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
@@ -84,6 +85,14 @@ async function runSpecialist(role, label, work, signal, onStep) {
   signal?.throwIfAborted?.();
   try {
     const data = await work();
+    const details = {
+      architect: (data?.summary?.files ?? 0) + " files, " + (data?.summary?.localImports ?? 0) + " local imports",
+      explorer: (data?.results?.length ?? 0) + " matching files",
+      verifier: (data?.candidateTests?.length ?? 0) + " candidate tests",
+      designer: (data?.uiFiles?.length ?? 0) + " matching UI files",
+      rules: (data?.files?.length ?? 0) + " project rule files",
+    };
+    label = details[role] ?? label;
     const durationMs = Date.now() - started;
     await onStep?.({ kind: "note", role, label: `${label} (${durationMs}ms)` });
     return { role, label, status: "done", durationMs, data, error: null };
@@ -109,7 +118,7 @@ export async function runParallelResearch(input, deps, { onStep = () => {}, sign
   const started = Date.now();
   const request = String(input?.request ?? "").trim();
   const root = deps.getRoot?.() ?? null;
-  if (!root || !request) {
+  if (!root || !request || input?.promptOnly || promptOnly(request) || (deps.inspectWorkspace && (await deps.inspectWorkspace(root)).empty)) {
     return {
       roles: [],
       totalMs: 0,

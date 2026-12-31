@@ -19,3 +19,15 @@ test("persists task queue add, status update, and remove", async (t) => {
   list = await store.list();
   assert.equal(list.length, 0);
 });
+test("queue reads and edits stay in the current project", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-queue-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = createTaskQueueStore(dir);
+  const a = path.join(dir, "a");
+  const b = path.join(dir, "b");
+  const item = await store.add({ prompt: "Fix preview", project: a });
+  assert.deepEqual(await store.list(b), []);
+  assert.equal(await store.updateStatus(item.id, "running", b), null);
+  assert.equal(await store.remove(item.id, b), false);
+  assert.equal((await store.list(a))[0].status, "queued");
+});

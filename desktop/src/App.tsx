@@ -1,3 +1,4 @@
+import { requestPolicy } from "../electron/services/request-policy.mjs";
 import type { FocusedEdit } from "./bridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createTwoFilesPatch } from "diff";
@@ -60,7 +61,7 @@ type Folder = { root: string; name: string };
 type AgentPhase = "idle" | "thinking" | "review" | "done";
 type DiffState = { kind: "proposal" | "git"; title: string; patch: string; filePath: string };
 type Surface = "chat" | "editor" | "preview";
-type AppliedChange = { path: string; before: string; after: ReviewSnapshot };
+type AppliedChange = { created: boolean; path: string; before: string; after: ReviewSnapshot };
 
 function proposalDiff(file: ReviewedFile): DiffState {
   return {
@@ -124,11 +125,14 @@ export default function App() {
   const [searchRefresh, setSearchRefresh] = useState(0);
   const searchRevision = useRef(0);
   const [diffState, setDiffState] = useState<DiffState | null>(null);
+  const [privateMode, setPrivateMode] = useState(false);
+  const [sentFiles, setSentFiles] = useState<string[]>([]);
   const [agentMode, setAgentMode] = useState<"Agent" | "Plan">("Agent");
   const [agentRequest, setAgentRequest] = useState("");
   const [extraContext, setExtraContext] = useState<string[]>([]);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>("idle");
   const [proposal, setProposal] = useState<ReviewedProposal | null>(null);
+  const appliedSession = useRef<string | null>(null);
   const [lastApplied, setLastApplied] = useState<AppliedChange[] | null>(null);
   const [agentPlan, setAgentPlan] = useState<string[] | null>(null);
   const [agentSummary, setAgentSummary] = useState<string | null>(null);
@@ -173,6 +177,15 @@ export default function App() {
   const proposalWriteInFlight = useRef(false);
   const nextCompletionId = useRef(0);
   const agentRequestId = useRef(0);
+  const starterId = useRef(0);
+  const dismissStarter = useCallback(() => {
+    starterId.current++;
+    setBlueprint(null);
+  }, []);
+  const changeMode = useCallback((mode: "Plan" | "Agent") => {
+    dismissStarter();
+    setAgentMode(mode);
+  }, [dismissStarter]);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeRef = useRef(activePath);
@@ -227,7 +240,9 @@ export default function App() {
       .catch(() => {});
   }, [catalog, settings, selectedModel]);
 
-  useEffect(() => api.ai.onProgress((step) => setAgentSteps((prev) => [...prev.slice(-5), step.label])), []);
+  useEffect(() => api.ai.onProgress((step) => {
+    if (step.runId === agentRequestId.current) setAgentSteps((prev) => [...prev.slice(-39), step.label]);
+  }), []);
 
   useEffect(() => {
     const unsub = api.updates.onEvent((next) => setUpdateState(next));
@@ -278,24 +293,28 @@ export default function App() {
 
   const startBuildWorkflow = useCallback(async () => {
     setSurface("chat");
-    setAgentMode("Agent");
+    if (privateMode || requestPolicy(agentRequest, "Agent").readOnly || proposal || agentPhase === "thinking") return;
+    changeMode("Agent");
+    const token = starterId.current;
     const prompt = agentRequest.trim() || "Build a new application in this workspace.";
     if (rootRef.current?.root) {
       try {
         const inspection = await api.workspace.inspect();
+        if (starterId.current !== token) return;
         if (inspection.canScaffoldStatic) {
           const plan = await api.workspace.scaffoldPlan(prompt);
+          if (starterId.current !== token) return;
           setBlueprint(plan);
-          setNotice(`Starter blueprint ready for review (${plan.files.filter((file) => !file.conflict).length} new files).`);
           return;
         }
       } catch {
         /* fall back to seeding the composer for existing apps */
       }
     }
+    if (starterId.current !== token) return;
     setAgentRequest((previous) => previous.trim() ? previous : "Build a new application in this workspace. Requirements: ");
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
-  }, [agentRequest]);
+  }, [agentRequest, changeMode, privateMode, proposal, agentPhase]);
 
   const togglePlanStep = useCallback((stepId: string, next: PlanStepStatus) => {
     setPlanSteps((previous) => previous.map((step) => step.id === stepId ? { ...step, status: next } : step));
@@ -382,6 +401,17 @@ export default function App() {
 
   const resetAgent = useCallback(() => {
     agentRequestId.current++;
+    dismissStarter();
+    void api.ai.cancel().catch(() => {});
+    setAgentSteps([]);
+    setSentFiles([]);
+    setPlanSteps([]);
+    setResearchSummary(null);
+    setActiveSessionId(null);
+    setChangeLedger([]);
+    setReviewAudit(null);
+    setVerificationPlan(null);
+    setVerifications([]);
     setProposal(null);
     setAgentPhase("idle");
     setAgentPlan(null);
@@ -412,6 +442,9 @@ export default function App() {
   const adoptFolder = useCallback(
     async (folder: Folder) => {
       setRoot(folder);
+      setLastApplied(null);
+      setAllFiles([]);
+      setHubOpen(false);
       ++symbolEpoch.current;
       setSymbolPanel(null);
       setSymbolJump(undefined);
@@ -609,9 +642,6 @@ export default function App() {
     async (filePath: string, navigationTarget = false) => {
       setDiffState(null);
       setSurface("editor");
-      if (!navigationTarget && proposal && !proposal.files.some((file) => file.fileName === filePath)) {
-        resetAgent();
-      }
       if (!navigationTarget && tabsRef.current.some((tab) => tab.path === filePath)) {
         setActivePath(filePath);
         return true;
@@ -633,7 +663,7 @@ export default function App() {
         return false;
       }
     },
-    [proposal, resetAgent],
+    [],
   );
 
   const dismissSymbols = useCallback(() => {
@@ -773,6 +803,9 @@ export default function App() {
       if (!clean() || agentRequestId.current !== agentId) throw new Error("The editor changed. Restart Rename.");
       setSymbolPanel(null);
       setProposal(result);
+      setActiveSessionId(null);
+      setChangeLedger([]);
+      setPlanSteps([]);
       setAgentPlan(result.plan);
       setAgentSummary(result.summary);
       setAgentError(null);
@@ -956,6 +989,15 @@ export default function App() {
   }, []);
 
   const submitAgent = useCallback(async (override?: string, focused?: FocusedEdit) => {
+    if (proposalWriteInFlight.current || proposal || agentPhase === "thinking") return;
+    dismissStarter();
+    const request = (override ?? agentRequest).trim();
+    const mode = focused ? "Agent" : agentMode;
+    const policy = requestPolicy(request, mode, privateMode);
+    if (focused && policy.readOnly) {
+      setNotice("Focused edits need the selected file. Turn off Prompt only to edit.");
+      return;
+    }
     const tab = tabsRef.current.find((item) => item.path === activeRef.current) ?? null;
     const model = resolveModel(catalogRef.current, settingsRef.current);
     const provider = model?.provider ?? settingsRef.current?.provider ?? "ollama";
@@ -971,7 +1013,7 @@ export default function App() {
             : provider === "openrouter"
               ? !!stored?.openrouterKeySet
               : !!stored?.apiKeySet;
-    if (!ready) {
+    if (!ready && !policy.literal) {
       setAgentError(
         provider === "ollama"
           ? catalogRef.current?.ollama.available
@@ -987,8 +1029,8 @@ export default function App() {
       );
       return;
     }
-    if ((override ?? agentRequest).trim().length < 8) {
-      setAgentError("Describe the change in at least 8 characters.");
+    if (!request || request.length > 16_000) {
+      setAgentError("Enter between 1 and 16,000 characters.");
       return;
     }
 
@@ -997,9 +1039,12 @@ export default function App() {
       return;
     }
 
-    const request = (override ?? agentRequest).trim();
     const id = ++agentRequestId.current;
     setLastRequest(request);
+    setSentFiles([]);
+    setVerifications([]);
+    setActiveSessionId(null);
+    if (policy.readOnly) setAgentMode("Plan");
     setAgentPhase("thinking");
     setAgentError(null);
     setAgentResult(null);
@@ -1014,7 +1059,12 @@ export default function App() {
     setVerificationPlan(null);
     setDiffState(null);
     const files: { name: string; content: string }[] = [];
-    if (!focused) {
+    const useWorkspace = !!rootRef.current && !focused && !policy.isolated && !policy.literal;
+    const emptyWorkspace = useWorkspace && (await api.workspace.inspect().catch(() => null))?.empty === true;
+    if (agentRequestId.current !== id) return;
+    if (policy.isolated) setAgentSteps(["Prompt only · No project context or file tools"]);
+    else if (emptyWorkspace) setAgentSteps(["Empty workspace · No project files to inspect"]);
+    if (useWorkspace && !emptyWorkspace) {
       const budget = 32_000;
       let spent = 0;
       if (tab) {
@@ -1031,6 +1081,7 @@ export default function App() {
         }
       }
       for (const extra of extraContext) {
+        if (agentRequestId.current !== id) return;
         if (files.length >= 8) break;
         if (files.some((file) => file.name === extra)) continue;
         const room = Math.min(4_000, budget - spent);
@@ -1044,8 +1095,10 @@ export default function App() {
         }
       }
       const found = new Set(files.map((file) => file.name));
+      if (agentRequestId.current !== id) return;
       const ranked = await api.fs.rank(request, 4).catch(() => []);
       for (const hit of ranked) {
+        if (agentRequestId.current !== id) return;
         if (files.length >= 8 || budget - spent < 200) break;
         if (found.has(hit.path)) continue;
         const room = Math.min(3_000, budget - spent);
@@ -1062,11 +1115,13 @@ export default function App() {
 
     try {
       if (agentRequestId.current !== id) return;
-      let enrichedRequest = request;
+      setSentFiles(files.map((file) => file.name));
+      let researchContext = "";
       let completedRoles: string[] = [];
-      if (rootRef.current?.root && !focused) {
+      if (useWorkspace && !emptyWorkspace) {
         try {
           const research = await api.workspace.research({
+            runId: id,
             request,
             activeFile: tab?.path ?? "",
             files: files.map((file) => ({ name: file.name })),
@@ -1074,15 +1129,20 @@ export default function App() {
           if (agentRequestId.current !== id) return;
           setResearchSummary(research);
           completedRoles = research.roles.filter((role) => role.status === "done").map((role) => role.role);
-          enrichedRequest += research.promptContext;
+          researchContext = research.promptContext.slice(0, 16_000);
         } catch (error) {
           setNotice(`Project research unavailable; continuing with normal context. ${errorMessage(error)}`);
         }
       }
+      if (agentRequestId.current !== id) return;
       const result = await api.ai.agent({
-        request: enrichedRequest,
-        mode: focused ? "Agent" : agentMode,
-        activeFile: tab?.path ?? "",
+        runId: id,
+        request,
+        research: researchContext,
+        promptOnly: policy.isolated,
+        emptyWorkspace,
+        mode: policy.readOnly ? "Plan" : "Agent",
+        activeFile: files[0]?.name ?? (focused ? tab?.path ?? "" : ""),
         files,
         provider,
         model: modelId,
@@ -1094,7 +1154,7 @@ export default function App() {
       setPlanSteps(result.planSteps ?? []);
       setChangeLedger(result.changeLedger ?? []);
       setReviewAudit(result.reviewAudit ?? null);
-      if (result.files.length > 0 && rootRef.current?.root) {
+      if (result.files.length > 0 && rootRef.current?.root && !policy.literal) {
         void api.workspace.verificationPlan(result.files.map((file) => file.fileName))
           .then((plan) => { if (agentRequestId.current === id) setVerificationPlan(plan); })
           .catch(() => {});
@@ -1106,7 +1166,7 @@ export default function App() {
         setAgentPlan(result.plan);
         setAgentSummary(result.summary);
         setAgentPhase("done");
-      } else if (!focused && agentMode === "Plan") {
+      } else if (policy.readOnly) {
         setAgentPlan(result.plan);
         setAgentSummary(result.summary);
         setAgentPhase("done");
@@ -1123,11 +1183,18 @@ export default function App() {
       setAgentError(errorMessage(error));
       setAgentPhase("idle");
     }
-  }, [agentMode, agentRequest, extraContext]);
+  }, [agentMode, agentRequest, extraContext, privateMode, proposal, agentPhase, dismissStarter]);
 
-  const resumeAgentTask = useCallback((request: string) => {
-    void submitAgent(request);
-  }, [submitAgent]);
+  const resumeAgentTask = useCallback((request: string, mode?: "Agent" | "Plan", isolated?: boolean) => {
+    if (agentPhase === "thinking" || proposal) {
+      setNotice("Finish the current task before loading another draft.");
+      return;
+    }
+    newChat();
+    changeMode(mode ?? "Agent");
+    if (isolated) setPrivateMode(true);
+    setAgentRequest(request.split("\n\nRead-only parallel research brief")[0]);
+  }, [newChat, changeMode, agentPhase, proposal]);
 
   const ensureNoUnsavedEdits = (changes: ReviewedChange[]) => {
     const dirty = tabsRef.current.find((tab) =>
@@ -1157,6 +1224,7 @@ export default function App() {
       setTabs((prev) => {
         let next = prev;
         for (const { path, after } of written) {
+          if (!after) continue;
           const saved = { content: after.content, saved: after.content, mtimeMs: after.mtimeMs };
           next = next.some((tab) => tab.path === path)
             ? next.map((tab) => (tab.path === path ? { ...tab, ...saved } : tab))
@@ -1165,17 +1233,18 @@ export default function App() {
         return next;
       });
       setActivePath(written[0].path);
-      setLastApplied(written.map(({ path, after }) => ({
-        path,
-        before: changes.find((change) => change.path === path)!.expected.content,
-        after,
-      })));
-      if (proposal.sessionId && changeLedger.length) {
+      appliedSession.current = proposal.sessionId ?? null;
+      setLastApplied(written.flatMap(({ path, after }) => {
+        const before = changes.find((change) => change.path === path)!.expected;
+        return after ? [{ path, created: "missing" in before, before: before.content, after }] : [];
+      }));
+      void refreshExplorer();
+      if (changeLedger.length) {
         const updatedLedger = changeLedger.map((item) =>
           written.some((entry) => entry.path === item.fileName) ? { ...item, status: "accepted" as const } : item,
         );
         setChangeLedger(updatedLedger);
-        void api.ai.artifacts.saveChanges(proposal.sessionId, updatedLedger).catch(() => {});
+        if (proposal.sessionId) void api.ai.artifacts.saveChanges(proposal.sessionId, updatedLedger).catch(() => {});
       }
       setDiffState(null);
       setAgentPlan(null);
@@ -1198,7 +1267,7 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [proposal, refreshGit, changeLedger]);
+  }, [proposal, refreshGit, changeLedger, refreshExplorer]);
 
   const undoAccepted = useCallback(async () => {
     if (!lastApplied || proposalWriteInFlight.current) return;
@@ -1208,26 +1277,33 @@ export default function App() {
       path: change.path,
       expected: change.after,
       content: change.before,
+      remove: change.created,
     }));
     try {
       ensureNoUnsavedEdits(changes);
       const { written, failure } = await api.fs.applyReviewed(changes);
       if (rootRef.current?.root !== currentRoot) return;
       if (written.length === 0) throw new Error(failure ?? "No changes were undone.");
+      const removed = new Set(written.filter((item) => item.removed).map((item) => item.path));
+      if (removed.has(activeRef.current ?? "")) {
+        setActivePath(tabsRef.current.find((tab) => !removed.has(tab.path))?.path ?? null);
+        setSurface("chat");
+      }
+      void refreshExplorer();
       setTabs((prev) =>
-        prev.map((tab) => {
+        prev.filter((tab) => !removed.has(tab.path)).map((tab) => {
           const after = written.find((entry) => entry.path === tab.path)?.after;
           return after ? { ...tab, content: after.content, saved: after.content, mtimeMs: after.mtimeMs } : tab;
         }),
       );
       const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
       setLastApplied(remaining.length ? remaining : null);
-      if (activeSessionId && changeLedger.length) {
+      if (activeSessionId === appliedSession.current && changeLedger.length) {
         const updatedLedger = changeLedger.map((item) =>
           written.some((entry) => entry.path === item.fileName) ? { ...item, status: "undone" as const } : item,
         );
         setChangeLedger(updatedLedger);
-        void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
+        if (activeSessionId) void api.ai.artifacts.saveChanges(activeSessionId, updatedLedger).catch(() => {});
       }
       setAgentResult(`Undid changes to ${written.length === 1 ? baseName(written[0].path) : `${written.length} files`}.`);
       if (failure) setNotice(failure);
@@ -1237,7 +1313,7 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [lastApplied, refreshGit, activeSessionId, changeLedger]);
+  }, [lastApplied, refreshGit, activeSessionId, changeLedger, refreshExplorer]);
 
   const discardProposal = useCallback(() => {
     if (proposalWriteInFlight.current) return;
@@ -1267,37 +1343,31 @@ export default function App() {
 
   const applyBlueprint = useCallback(async (plan: ScaffoldBlueprint) => {
     const folder = rootRef.current?.root;
-    if (!folder) return;
-    let created = 0;
-    try {
-      for (const file of plan.files) {
-        if (file.conflict) continue;
-        await api.fs.create(folder, file.relativePath, "file");
-        const separator = api.platform === "win32" ? "\\" : "/";
-        await api.fs.write(`${folder}${separator}${file.relativePath}`, file.content);
-        created++;
-      }
-      setBlueprint(null);
-      setNotice(created ? `Created ${created} starter file${created === 1 ? "" : "s"}.` : "No new files were created.");
-      await refreshExplorer();
-      void refreshGit();
-    } catch (error) {
-      setNotice(errorMessage(error));
-    }
-  }, [refreshExplorer, refreshGit]);
+    if (!folder || blueprint !== plan || agentMode !== "Agent" || privateMode || proposalWriteInFlight.current) return;
+    const separator = api.platform === "win32" ? "\\" : "/";
+    const files: ReviewedFile[] = plan.files.filter((file) => !file.conflict).map((file) => ({
+      fileName: folder + separator + file.relativePath, content: file.content,
+      before: { missing: true, content: "" },
+    }));
+    if (!files.length) return;
+    dismissStarter();
+    setLastRequest(plan.title);
+    setChangeLedger(files.map((file) => ({
+      fileName: file.fileName, relative: baseName(file.fileName), status: "proposed",
+      added: file.content.split("\n").length, removed: 0,
+    })));
+    setAgentRequest("");
+    setAgentSummary("Review the starter before creating any files.");
+    setAgentPlan(files.map((file) => "Create " + baseName(file.fileName)));
+    setProposal({ files, summary: plan.title, plan: [], model: "Local starter" });
+    setAgentPhase("review");
+    setDiffState(proposalDiff(files[0]));
+  }, [agentMode, blueprint, dismissStarter, privateMode]);
 
   const handleEditorChange = useCallback((value: string) => {
     setTabs((prev) => prev.map((tab) => (tab.path === activeRef.current ? { ...tab, content: value } : tab)));
   }, []);
 
-  const contextNames = useMemo(() => {
-    const names = active ? [active, ...tabs.filter((tab) => tab.path !== active.path)].slice(0, 6).map((tab) => tab.path) : [];
-    for (const extra of extraContext) {
-      if (names.length >= 8) break;
-      if (!names.includes(extra)) names.push(extra);
-    }
-    return names;
-  }, [active, tabs, extraContext]);
 
   const settingsChanged = useCallback((next: Settings) => {
     setSettings(next);
@@ -1594,7 +1664,7 @@ export default function App() {
   const diffActions =
     diffState?.kind === "proposal" ? (
       <>
-        {proposal?.renameToken && proposal.files.length > 1 ? (
+        {proposal && proposal.files.length > 1 ? (
           <select aria-label="Review affected file" value={diffState.filePath}
             onChange={(event) => openProposalDiff(event.target.value)}>
             {proposal.files.map((file) => <option key={file.fileName} value={file.fileName}>
@@ -1718,7 +1788,11 @@ export default function App() {
             onOpenFolder={() => void chooseFolder()}
             onNewChat={newChat}
             onOpenSettings={() => setSettingsOpen(true)}
-            onAutomations={() => setNotice("Automations are in development.")}
+            onOpenHub={() => setHubOpen(true)}
+            onCurrentTask={() => setSurface("chat")}
+            taskLabel={agentPhase === "review" ? "Review changes" : agentPhase === "thinking" ? "Working…" :
+              lastRequest || blueprint ? "Current task" : null}
+            onPreview={() => setSurface("preview")}
             onView={(next) => {
               setView(next);
               if (next === "search" || next === "git") setSidebarCollapsed(false);
@@ -1762,12 +1836,15 @@ export default function App() {
         <div className="main-column">
           {surface === "chat" ? (
             <ChatView
+              key={root?.root ?? ""}
+              privateMode={privateMode}
+              onPrivacy={(value) => { dismissStarter(); setPrivateMode(value); }}
               rootName={root?.name ?? null}
               hasEditor={tabs.length > 0}
               mode={agentMode}
-              onMode={setAgentMode}
+              onMode={changeMode}
               request={agentRequest}
-              onRequest={setAgentRequest}
+              onRequest={(value) => { dismissStarter(); setAgentRequest(value); }}
               phase={agentPhase}
               plan={agentPlan}
               planSteps={planSteps}
@@ -1780,16 +1857,17 @@ export default function App() {
               onRunVerification={(kind) => setProjectTestOpen(kind)}
               blueprint={blueprint}
               onApplyBlueprint={(plan) => void applyBlueprint(plan)}
-              onDismissBlueprint={() => setBlueprint(null)}
+              onDismissBlueprint={dismissStarter}
               summary={agentSummary}
               steps={agentSteps}
               proposalFiles={proposal?.files ?? []}
-              canUndo={!!lastApplied}
+              canUndo={!!lastApplied && agentResult?.startsWith("Applied ") === true}
               onUndo={() => void undoAccepted()}
               resultText={agentResult}
               errorText={agentError}
-              contextFiles={contextNames}
-              workspaceFiles={allFiles}
+              contextFiles={sentFiles}
+              workspaceFiles={root && projectFiles?.root === root.root ? projectFiles.paths.map((p) =>
+                root.root + (api.platform === "win32" ? "\\" + p.replaceAll("/", "\\") : "/" + p)) : []}
               root={root?.root ?? null}
               extraContext={extraContext}
               onAddContext={addContext}
@@ -1998,7 +2076,7 @@ export default function App() {
             void api.workspace.fixPrompt({ kind, result, originalRequest: lastRequest ?? "" })
               .then((prompt) => {
                 setSurface("chat");
-                setAgentMode("Agent");
+                changeMode("Agent");
                 setAgentRequest(prompt);
                 requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
               })
@@ -2036,6 +2114,7 @@ export default function App() {
         onCreate={createEntry}
       />
       <WorkspaceHubDialog
+        key={root?.root ?? ""}
         open={hubOpen}
         rootName={root?.name ?? null}
         activeSessionId={activeSessionId}
@@ -2043,6 +2122,11 @@ export default function App() {
         onResumeTask={resumeAgentTask}
         onOpenFolderAt={(dir) => void openRecentFolder(dir)}
         onOpenReplaceProposal={(next) => {
+          if (proposal || agentPhase === "thinking") {
+            setNotice("Finish the current task before starting a replacement.");
+            return;
+          }
+          resetAgent();
           setProposal(next);
           setAgentPlan(next.plan);
           setAgentSummary(next.summary);

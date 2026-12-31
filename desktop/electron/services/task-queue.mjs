@@ -38,9 +38,11 @@ export function createTaskQueueStore(directory) {
     return op;
   }
 
+  const matches = (item, project) => project === undefined ||
+    (project && item.project ? path.relative(item.project, project) === "" : !project && !item.project);
   return {
-    async list() {
-      return readAll();
+    async list(project) {
+      return (await readAll()).filter((item) => matches(item, project));
     },
 
     async add(input) {
@@ -49,6 +51,7 @@ export function createTaskQueueStore(directory) {
       const now = new Date().toISOString();
       const item = {
         id: randomUUID(),
+        project: String(input?.project ?? ""),
         title: clean(input?.title || prompt.split(/\r?\n/)[0], 100),
         prompt,
         source: clean(input?.source || "manual", 40),
@@ -57,14 +60,17 @@ export function createTaskQueueStore(directory) {
         createdAt: now,
         updatedAt: now,
       };
-      await mutate((items) => items.push(item));
+      await mutate((items) => {
+        if (items.length >= MAX_ITEMS) throw new Error("Queue full. Remove an old task before adding another.");
+        items.push(item);
+      });
       return item;
     },
 
-    async updateStatus(id, status) {
+    async updateStatus(id, status, project) {
       if (!VALID_STATUS.has(status)) throw new Error("Invalid task queue status.");
       return mutate((items) => {
-        const found = items.find((item) => item.id === id);
+        const found = items.find((item) => item.id === id && matches(item, project));
         if (!found) return null;
         found.status = status;
         found.updatedAt = new Date().toISOString();
@@ -72,9 +78,9 @@ export function createTaskQueueStore(directory) {
       });
     },
 
-    async remove(id) {
+    async remove(id, project) {
       return mutate((items) => {
-        const index = items.findIndex((item) => item.id === id);
+        const index = items.findIndex((item) => item.id === id && matches(item, project));
         if (index < 0) return false;
         items.splice(index, 1);
         return true;

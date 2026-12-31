@@ -1,3 +1,5 @@
+import { stopWindowsTree } from "./windows-stop.mjs";
+import { startStaticPreview } from "./static-preview.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
@@ -100,8 +102,19 @@ export class PreviewServerManager {
     let packageJson;
     try {
       packageJson = JSON.parse(await fs.readFile(packagePath, "utf8"));
-    } catch {
-      throw new Error("Anyway needs a valid package.json to start a project preview.");
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        const preview = await startStaticPreview(root);
+        if (this.getRoot() !== selectedRoot) {
+          preview.close();
+          throw new Error("The workspace changed while starting preview.");
+        }
+        this.staticPreview = preview;
+        this.state = { status: "running", url: preview.url, port: preview.port, root, output: [] };
+        this.publish({ type: "state", state: this.snapshot() });
+        return this.snapshot();
+      }
+      throw new Error("Fix the invalid package.json to start a project preview.");
     }
     if (typeof packageJson.scripts?.dev !== "string" || !packageJson.scripts.dev.trim()) {
       throw new Error("This project does not define a dev script in package.json.");
@@ -172,6 +185,8 @@ export class PreviewServerManager {
   }
 
   async stop() {
+    this.staticPreview?.close();
+    this.staticPreview = null;
     const child = this.child;
     if (!child) {
       this.state = { ...this.state, status: "stopped", url: null };
@@ -182,8 +197,7 @@ export class PreviewServerManager {
     this.publish({ type: "state", state: this.snapshot() });
     try {
       if (this.platform === "win32" && Number.isInteger(child.pid)) {
-        const killer = this.spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-        killer.once?.("error", () => {});
+        stopWindowsTree(child);
       } else if (Number.isInteger(child.pid)) {
         process.kill(-child.pid, "SIGTERM");
       } else {
@@ -194,7 +208,7 @@ export class PreviewServerManager {
     }
     await Promise.race([
       new Promise((resolve) => child.once?.("exit", resolve)),
-      sleep(1800),
+      sleep(this.platform === "win32" ? 5500 : 1800),
     ]);
     if (this.child === child) {
       try { child.kill?.("SIGKILL"); } catch {}

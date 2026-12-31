@@ -1,3 +1,4 @@
+import { requestPolicy } from "../../electron/services/request-policy.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -10,7 +11,12 @@ import {
   History,
   Layers,
   Loader2,
-  Mic,
+  LockKeyhole,
+  ListChecks,
+  PanelsTopLeft,
+  Bug,
+  RotateCcw,
+  Hammer,
   Monitor,
   PanelLeft,
   Plus,
@@ -28,7 +34,7 @@ import {
   type ParallelResearch,
   type PlanStep,
   type PlanStepStatus,
-  type ProposedFile,
+  type ReviewedFile,
   type ReviewAudit,
   type ScaffoldBlueprint,
   type VerificationPlan,
@@ -59,7 +65,9 @@ type Props = {
   onDismissBlueprint: () => void;
   summary: string | null;
   steps: string[];
-  proposalFiles: ProposedFile[];
+  proposalFiles: ReviewedFile[];
+  privateMode: boolean;
+  onPrivacy: (value: boolean) => void;
   canUndo: boolean;
   onUndo: () => void;
   resultText: string | null;
@@ -86,7 +94,7 @@ type Props = {
   onStartBuild: () => void;
   onSubmit: () => void;
   onCancel: () => void;
-  onResumeTask: (request: string) => void;
+  onResumeTask: (request: string, mode?: "Plan" | "Agent", isolated?: boolean) => void;
   onOpenDiff: (fileName?: string) => void;
   onAccept: () => void;
   onDiscard: () => void;
@@ -144,9 +152,17 @@ export function ChatView(props: Props) {
   };
 
   const busy = props.phase === "thinking";
-  const canSubmit = props.request.trim().length >= 8 && !busy && props.ready;
+  const policy = requestPolicy(props.request, props.mode, props.privateMode);
+  const locked = busy || props.phase === "review";
+  const local = !!policy.literal && !!props.root;
+  const canSubmit = !!props.request.trim() && !locked && (props.ready || local);
+  const draft = (mode: "Agent" | "Plan", text: string) => {
+    props.onMode(mode);
+    props.onRequest(text);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
   const empty =
-    props.phase === "idle" && !props.lastRequest && !props.resultText && !props.errorText && !props.plan;
+    props.phase === "idle" && !props.blueprint && !props.lastRequest && !props.resultText && !props.errorText && !props.plan;
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -177,7 +193,7 @@ export function ChatView(props: Props) {
       <div className="chat-topbar">
         <div className="chat-topbar-title">
           <Sparkles size={14} />
-          <span>New Chat</span>
+          <span>{props.phase === "review" ? "Review changes" : props.lastRequest ? "Task" : "New chat"}</span>
         </div>
         <div className="chat-top-actions">
           <div className="task-history-anchor">
@@ -188,7 +204,7 @@ export function ChatView(props: Props) {
               <>
                 <div className="menu-scrim" onClick={() => setHistoryOpen(false)} />
                 <div className="model-menu task-history-menu" role="menu" aria-label="Recent tasks">
-                  <div className="task-history-heading">Recent tasks</div>
+                  <div className="task-history-heading">This workspace</div>
                   {historyLoading ? <div className="task-history-empty">Loading task history…</div> : null}
                   {!historyLoading && historySessions.length === 0 ? <div className="task-history-empty">Your tasks will appear here.</div> : null}
                   {historySessions.map((session) => (
@@ -198,7 +214,7 @@ export function ChatView(props: Props) {
                         <span className="task-history-meta">{session.status} · {new Date(session.updatedAt).toLocaleString()}</span>
                       </div>
                       {session.status !== "running" ? (
-                        <button type="button" className="text-button" onClick={() => { setHistoryOpen(false); props.onResumeTask(session.request); }}>Run again</button>
+                        <button type="button" className="text-button" onClick={() => { setHistoryOpen(false); props.onResumeTask(session.request, session.mode, session.promptOnly); }}>Open draft</button>
                       ) : null}
                     </div>
                   ))}
@@ -234,8 +250,10 @@ export function ChatView(props: Props) {
         {empty ? (
           <div className="chat-hero">
             <img src="./icon.png" alt="" className="chat-hero-logo" draggable={false} />
-            <h1>What are we building?</h1>
-            <p>Ask Anyway to plan or change code in your workspace.</p>
+            <h1>{props.mode === "Plan" ? "What should we plan?" : "What are we building?"}</h1>
+            <p>{props.rootName ? "Work in " : "Open a folder to build, or ask a question here."}
+              {props.rootName && <strong title={props.root ?? ""}>{props.rootName}</strong>}
+            </p>
           </div>
         ) : (
           <div className="chat-thread">
@@ -258,7 +276,8 @@ export function ChatView(props: Props) {
               <>
                 <div className="chat-working">
                   <Loader2 size={15} className="spin" />
-                  <span>{props.mode === "Plan" ? "Building a plan" : "Working through the task"} with {props.selectedModel?.name ?? "the model"}…</span>
+                  <span>{local ? "Preparing local changes…" :
+                    (props.mode === "Plan" ? "Planning with " : "Working with ") + (props.selectedModel?.name ?? "the model")}</span>
                   <button type="button" className="text-button" onClick={props.onCancel}>Stop</button>
                 </div>
                 {props.steps.length ? (
@@ -271,12 +290,36 @@ export function ChatView(props: Props) {
               </>
             ) : null}
 
-            {props.errorText ? <div className="agent-error">{props.errorText}</div> : null}
+            {props.errorText && (
+              <div className="agent-error" role="alert">
+                <span>{props.errorText}</span>
+                {props.lastRequest && props.lastRequest !== props.request && !locked && <button type="button" className="chip-button"
+                  onClick={() => props.onRequest(props.lastRequest!)} title="Restore the original request">Restore prompt</button>}
+                {canSubmit && props.lastRequest === props.request && <button type="button" className="chip-button" onClick={props.onSubmit}>
+                  <RotateCcw size={12} /> Retry
+                </button>}
+              </div>
+            )}
+            {!busy && props.steps.length > 0 && (
+              <details className="task-trace" key={props.lastRequest}>
+                <summary>Activity · {props.steps.length} events</summary>
+                <ul className="agent-steps">{props.steps.map((step, i) => <li key={i}>{step}</li>)}</ul>
+                {props.research && <div className="research-detail">
+                  <strong>Project context</strong>
+                  <span>{props.research.summary.files} indexed files · {props.research.summary.localImports} imports</span>
+                  {props.research.relevantFiles.map((item, i) =>
+                    <code key={i}>{item.path}:{item.line}</code>)}
+                  {props.research.availableChecks.length > 0 &&
+                    <span>Available checks · {props.research.availableChecks.join(", ")}</span>}
+                  {props.research.limited && <span>Only part of the project was indexed.</span>}
+                </div>}
+              </details>
+            )}
 
             {props.research && props.research.roles.length > 0 ? (
               <div className="research-strip" aria-label="Parallel research summary">
                 <span className="research-strip-label">
-                  {props.research.roles.filter((r) => r.status === "done").length}/{props.research.roles.length} specialists · {props.research.totalMs}ms
+                  {props.research.roles.filter((r) => r.status === "done").length}/{props.research.roles.length} checks · {props.research.totalMs}ms
                 </span>
                 {props.research.stack.length ? (
                   <span className="research-strip-meta">{props.research.stack.join(", ")}</span>
@@ -291,7 +334,7 @@ export function ChatView(props: Props) {
               </div>
             ) : null}
 
-            {props.blueprint ? (
+            {props.blueprint && props.mode === "Agent" && !policy.readOnly && !busy ? (
               <div className="agent-card">
                 <div className="agent-card-head">
                   <Sparkles size={15} />
@@ -316,7 +359,7 @@ export function ChatView(props: Props) {
                     onClick={() => props.onApplyBlueprint(props.blueprint!)}
                   >
                     <Check size={14} />
-                    Create {props.blueprint.files.filter((file) => !file.conflict).length} file{props.blueprint.files.filter((file) => !file.conflict).length === 1 ? "" : "s"}
+                    Review {props.blueprint.files.filter((file) => !file.conflict).length} file{props.blueprint.files.filter((file) => !file.conflict).length === 1 ? "" : "s"}
                   </button>
                   <button type="button" className="ghost-button" onClick={props.onDismissBlueprint}>Dismiss</button>
                 </div>
@@ -343,9 +386,11 @@ export function ChatView(props: Props) {
                       const dir = rel.slice(0, Math.max(0, rel.length - name.length)).replace(/[\\/]$/, "");
                       const ledger = props.changeLedger.find((item) => item.fileName === file.fileName);
                       return (
-                        <div className="agent-file-row" key={file.fileName}>
+                        <div className="review-file" key={file.fileName}>
+                        <div className="agent-file-row">
                           <FileText size={14} />
                           <span className="agent-file-name">{name}</span>
+                          {"missing" in file.before && <span className="new-file-tag">New</span>}
                           <span className="agent-file-dir">{dir}</span>
                           {ledger ? (
                             <span className="ledger-delta" aria-label={`${ledger.added} added, ${ledger.removed} removed`}>
@@ -356,6 +401,10 @@ export function ChatView(props: Props) {
                           <button type="button" className="text-button" onClick={() => props.onOpenDiff(file.fileName)}>
                             Review
                           </button>
+                        </div>
+                        {"missing" in file.before && (
+                          <pre className="new-file-sample">{file.content.slice(0, 420).split("\n").slice(0, 5).join("\n")}</pre>
+                        )}
                         </div>
                       );
                     })}
@@ -401,22 +450,8 @@ export function ChatView(props: Props) {
                 {props.verificationPlan && props.verificationPlan.checks.length > 0 ? (
                   <div className="verify-strip">
                     <span className="verify-strip-label">Suggested checks</span>
-                    <div className="verify-strip-actions">
-                      {props.verificationPlan.checks.map((check) => {
-                        if (check.kind === "preview") {
-                          return (
-                            <button key={check.id} type="button" className="chip-button" onClick={props.onOpenPreview} title={check.reason}>
-                              <Monitor size={12} /> {check.label}
-                            </button>
-                          );
-                        }
-                        const kind = check.kind;
-                        return (
-                          <button key={check.id} type="button" className="chip-button" onClick={() => props.onRunVerification(kind)} title={check.reason}>
-                            {check.label}
-                          </button>
-                        );
-                      })}
+                    <div className="verify-strip-actions" title="Available after you accept changes">
+                      {props.verificationPlan.checks.map((check) => <span className="composer-chip" key={check.id}>{check.label}</span>)}
                     </div>
                   </div>
                 ) : null}
@@ -453,7 +488,9 @@ export function ChatView(props: Props) {
               <div className="agent-result">
                 <Check size={15} />
                 <span>{props.resultText}</span>
-                {props.verificationPlan?.checks.filter((check) => check.kind !== "preview").map((check) => (
+                {props.canUndo && props.changeLedger.some((item) => item.status === "accepted" && /\.html?$|\.[jt]sx$|\.css$/i.test(item.fileName)) &&
+                  <button type="button" className="chip-button" onClick={props.onOpenPreview}><Monitor size={12} /> Preview</button>}
+                {props.canUndo && props.verificationPlan?.checks.filter((check) => check.kind !== "preview").map((check) => (
                   <button key={check.id} type="button" className="text-button" onClick={() => props.onRunVerification(check.kind as "test" | "typecheck")}>
                     Review {check.kind}…
                   </button>
@@ -470,7 +507,7 @@ export function ChatView(props: Props) {
               <div className="agent-card">
                 <div className="agent-card-head">
                   <FileDiff size={15} />
-                  <span>Plan</span>
+                  <span>{props.plan.length ? "Plan" : "Answer"}</span>
                 </div>
                 {props.summary ? <p className="agent-summary">{props.summary}</p> : null}
                 <ol className="agent-plan">
@@ -481,6 +518,16 @@ export function ChatView(props: Props) {
                     </li>
                   ))}
                 </ol>
+                {props.root && props.plan.length > 0 && !props.privateMode && props.lastRequest &&
+                  !requestPolicy(props.lastRequest, "Agent").readOnly && (
+                  <div className="agent-card-actions">
+                    <button type="button" className="primary-button" onClick={() =>
+                      draft("Agent", "Implement this plan for review.\n" + props.lastRequest + "\n\n" +
+                        props.plan!.map((step, i) => (i + 1) + ". " + step).join("\n"))}>
+                      <Hammer size={14} /> Use plan in Build
+                    </button>
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
@@ -488,7 +535,7 @@ export function ChatView(props: Props) {
       </div>
 
       <div className="composer-area">
-        {props.rootName ? (
+        {props.rootName && !policy.isolated && !local && (props.activeFile || props.extraContext.length > 0) ? (
           <div className="composer-context">
             <span className="composer-chip">
               <Folder size={12} />
@@ -517,20 +564,23 @@ export function ChatView(props: Props) {
             ref={inputRef}
             className="composer-input"
             rows={empty ? 3 : 2}
+            readOnly={busy}
             value={props.request}
-            placeholder="Ask for a change, use @ to add file context"
+            aria-label="Task instructions"
+            maxLength={16000}
+            placeholder={policy.isolated ? "Ask without sharing workspace files…" : props.mode === "Plan" ? "Ask a question or outline an implementation…" : "Describe a change or use @ to attach a file…"}
             onChange={(event) => props.onRequest(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "@" && props.workspaceFiles.length) {
+              if (event.key === "@" && !policy.isolated && props.workspaceFiles.length) {
                 event.preventDefault();
                 setPickerOpen(true);
                 return;
               }
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 if (canSubmit) props.onSubmit();
               }
-              if (event.key === "Tab" && event.shiftKey && empty) {
+              if (event.key === "Tab" && event.shiftKey && empty && !locked) {
                 event.preventDefault();
                 planIdea();
               }
@@ -542,23 +592,32 @@ export function ChatView(props: Props) {
               className="composer-plus"
               title="Add file context (@)"
               onClick={() => setPickerOpen(true)}
-              disabled={!props.workspaceFiles.length}
+              disabled={!props.workspaceFiles.length || policy.isolated}
             >
               <Plus size={15} />
             </button>
+            <div className="mode-switch" role="group" aria-label="Task mode">
+              {(["Agent", "Plan"] as const).map((mode) => (
+                <button type="button" key={mode} disabled={locked || (mode === "Agent" && policy.isolated)}
+                  aria-pressed={mode === (policy.readOnly ? "Plan" : "Agent")}
+                  onClick={() => props.onMode(mode)}>
+                  {mode === "Agent" ? <Hammer size={13} /> : <ListChecks size={13} />}
+                  {mode === "Agent" ? "Build" : "Plan"}
+                </button>
+              ))}
+            </div>
+            {props.root && <button type="button" className="privacy-toggle" aria-pressed={policy.isolated}
+              title={policy.isolated ? "Only your prompt goes to the model. File tools are disabled." : "Exclude all workspace context and file tools"}
+              disabled={locked || (policy.isolated && !props.privateMode)}
+              onClick={() => props.onPrivacy(!props.privateMode)}>
+              <LockKeyhole size={13} /><span>{policy.isolated ? "Prompt only" : "Workspace"}</span>
+            </button>}
             <div className="composer-selects">
-              <button
-                type="button"
-                className={`mode-pill${props.mode === "Plan" ? " is-plan" : ""}`}
-                onClick={() => props.onMode(props.mode === "Agent" ? "Plan" : "Agent")}
-                title="Toggle Agent / Plan mode"
-              >
-                {props.mode === "Agent" ? "Build" : "Plan"}
-              </button>
-              <div className="model-select">
+              {local ? <span className="local-label">Local · No model</span> : <div className="model-select">
                 <button
                   type="button"
                   className={`model-pill${modelMenu ? " is-open" : ""}`}
+                  disabled={busy}
                   onClick={() => setModelMenu((open) => !open)}
                 >
                   <span className="model-dot" data-provider={props.selectedModel?.provider ?? "ollama"} />
@@ -607,17 +666,14 @@ export function ChatView(props: Props) {
                     </div>
                   </>
                 ) : null}
-              </div>
+              </div>}
             </div>
-            <button type="button" className="composer-icon" title="Voice input is coming soon" disabled>
-              <Mic size={15} />
-            </button>
             <button
               type="button"
               className="composer-send"
               disabled={!canSubmit}
               onClick={props.onSubmit}
-              title={canSubmit ? "Send (Enter)" : "Describe a change first"}
+              title={canSubmit ? "Send (Enter)" : locked ? "Finish the current task first" : "Enter a request and select an available model"}
             >
               {busy ? <Loader2 size={15} className="spin" /> : <ArrowUp size={15} />}
             </button>
@@ -626,10 +682,20 @@ export function ChatView(props: Props) {
 
         {empty ? (
           <div className="composer-below">
-            {props.rootName ? <button type="button" className="plan-chip" onClick={props.onStartBuild}>Build an app</button> : null}
+            {props.rootName && !policy.isolated && !props.request.trim() && (
+              <button type="button" className="plan-chip" onClick={props.onStartBuild}>
+                <PanelsTopLeft size={14} /> Build an app
+              </button>
+            )}
             <button type="button" className="plan-chip" onClick={planIdea}>
-              Plan an idea <kbd>Shift+Tab</kbd>
+              <ListChecks size={14} /> Plan an idea <kbd>Shift+Tab</kbd>
             </button>
+            {props.rootName && !policy.isolated && !props.request.trim() && (
+              <button type="button" className="plan-chip" onClick={() => draft("Plan",
+                "Trace this bug to its cause. Identify affected files and suggest a regression test.\n\nObserved behavior: ")}>
+                <Bug size={14} /> Trace a bug
+              </button>
+            )}
             {!props.rootName ? (
               <button type="button" className="context-pick" onClick={props.onOpenFolder}>
                 <Monitor size={12} />
@@ -639,14 +705,12 @@ export function ChatView(props: Props) {
           </div>
         ) : null}
 
-        {!props.ready && props.providerNote ? (
+        {!props.ready && !local && props.providerNote ? (
           <button type="button" className="composer-warning" onClick={props.onOpenSettings}>
             {props.providerNote} <span>Open settings</span>
           </button>
         ) : null}
-        {props.activeFile ? null : (
-          <div className="composer-hint">Ask a question now, or open a file so the agent can propose edits.</div>
-        )}
+
       </div>
 
       {pickerOpen ? (
@@ -690,7 +754,10 @@ export function ChatView(props: Props) {
       ) : null}
 
       <div className="chat-footnote">
-        Agent mode researches your workspace with read-only access — proposed edits open as a diff and only apply when you accept.
+        {policy.isolated ? "Prompt only · No workspace files or file tools" :
+          local ? "Prepared locally · Nothing is written until you accept" :
+          policy.readOnly ? "Plan can inspect workspace files. It cannot propose writes." :
+          "Build can inspect workspace files. You review every change before it’s written."}
       </div>
     </div>
   );

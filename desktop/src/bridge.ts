@@ -21,15 +21,17 @@ export type FileRead = { content: string; mtimeMs: number };
 
 export type ProposedFile = { fileName: string; content: string };
 export type ReviewSnapshot = FileRead & { ctimeMs: number; dev: number; ino: number };
-export type ReviewedFile = ProposedFile & { before: ReviewSnapshot };
-export type ReviewedChange = { path: string; content: string; expected: ReviewSnapshot };
+export type Baseline = ReviewSnapshot | { missing: true; content: "" };
+export type ReviewedFile = ProposedFile & { before: Baseline };
+export type ReviewedChange = { path: string; content: string; expected: Baseline; remove?: boolean };
 
 export type AgentSession = {
+  promptOnly?: boolean;
   id: string;
   request: string;
   mode: "Agent" | "Plan";
   project: string;
-  provider: AiProvider;
+  provider: AiProvider | "local";
   model: string;
   status: "running" | "completed" | "failed" | "cancelled";
   permissionScopes: string[];
@@ -320,7 +322,7 @@ export type ProjectGraph = {
 };
 
 export type FocusedEdit = { filePath: string; from: number; to: number; document: string };
-export type AgentStep = { kind: "read" | "search" | "list" | "note"; label: string };
+export type AgentStep = { runId?: number; kind: "read" | "search" | "list" | "note"; label: string };
 
 export type Theme = "light" | "dark" | "system";
 export type AiProvider = "ollama" | "openrouter" | "groq" | "gemini" | "gateway";
@@ -481,7 +483,7 @@ export type AnywayApi = {
     read: (filePath: string) => Promise<FileRead>;
     write: (filePath: string, content: string) => Promise<{ mtimeMs: number }>;
     applyReviewed: (changes: ReviewedChange[]) => Promise<{
-      written: { path: string; after: ReviewSnapshot }[];
+      written: ({ path: string; after: ReviewSnapshot; removed?: false } | { path: string; removed: true; after?: never })[];
       failure: string | null;
     }>;
     create: (parent: string, name: string, type: "file" | "dir") => Promise<{ path: string; type: string }>;
@@ -505,7 +507,7 @@ export type AnywayApi = {
   workspace: {
     inspect: () => Promise<WorkspaceInspection>;
     scaffoldPlan: (prompt: string) => Promise<ScaffoldBlueprint>;
-    research: (payload: { request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
+    research: (payload: { runId?: number; request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
     verificationPlan: (changedFiles: (string | { fileName: string })[]) => Promise<VerificationPlan>;
     fixPrompt: (payload: { kind: "test" | "typecheck"; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
     rules: () => Promise<WorkspaceRules>;
@@ -568,6 +570,10 @@ export type AnywayApi = {
       model: string;
     }) => Promise<Proposal>;
     agent: (payload: {
+      runId?: number;
+      promptOnly?: boolean;
+      emptyWorkspace?: boolean;
+      research?: string;
       request: string;
       mode: "Agent" | "Plan";
       activeFile: string;

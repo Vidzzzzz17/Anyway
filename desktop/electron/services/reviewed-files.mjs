@@ -9,6 +9,32 @@ function inside(root, file) {
   return relative !== "" && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
 }
 
+// Only allow portable names under an existing workspace directory.
+export function newFilePath(root, name) {
+  const parts = name.replace(/\\/g, "/").split("/");
+  if (!root || parts.some((part) => !part || part.startsWith(".") || /[. ]$|[<>:"|?*\x00-\x1f]/.test(part) ||
+      /^(?:con|aux|prn|nul|com\d|lpt\d)(?:\.|$)/i.test(part) || part === "node_modules"))
+    throw new Error("Use a relative file name in an existing workspace folder.");
+  return path.join(root, ...parts);
+}
+
+export async function checkNewFile(root, target) {
+  if (!root || !inside(root, target) || newFilePath(root, path.relative(root, target)) !== target)
+    throw new Error("Invalid new file path.");
+  const base = await fs.realpath(root);
+  const parent = path.dirname(target);
+  const realParent = await fs.realpath(parent).catch(() => null);
+  if (!realParent || path.relative(realParent, path.join(base, path.relative(root, parent))) !== "")
+    throw new Error("Choose an existing workspace folder without linked directories.");
+  const real = path.join(realParent, path.basename(target));
+  try { await fs.lstat(real); }
+  catch (error) { if (error.code === "ENOENT") return real; throw error; }
+  throw new Error(path.basename(target) + " already exists. Open it to review edits instead.");
+}
+
+// Deletion is only allowed to undo an unchanged creation from this process.
+const created = new Map();
+
 async function checkedPath(root, target) {
   if (!root || typeof target !== "string" || !path.isAbsolute(target) || !inside(root, target))
     throw new Error("The review target is outside the open workspace.");
@@ -85,20 +111,47 @@ export async function applyReviewedChanges(root, changes) {
           Buffer.from(change.content).toString("utf8") !== change.content ||
           !change.expected || typeof change.expected.content !== "string") throw new Error("Invalid reviewed update.");
       let real;
-      try { real = await checkedPath(root, change.path); } catch { throw changed(change.path); }
+      if (change.expected.missing === true) {
+        if (change.remove || change.expected.content !== "") throw new Error("Invalid creation request.");
+        real = await checkNewFile(root, change.path);
+      } else {
+        try { real = await checkedPath(root, change.path); } catch { throw changed(change.path); }
+      }
       const key = process.platform === "win32" ? real.toLowerCase() : real;
       if (seen.has(key)) throw new Error("A reviewed update cannot contain the same file twice.");
       seen.add(key);
+      if (change.expected.missing === true) {
+        pending.push({ change, real });
+        continue;
+      }
+      if (change.remove && (!sameReviewFile(created.get(real), change.expected) || change.content !== ""))
+        throw changed(change.path);
       let handle;
       try { handle = await fs.open(real, "r+"); } catch { throw changed(change.path); }
-      pending.push({ change, handle });
+      pending.push({ change, handle, real });
       await verify(root, change, handle);
       const identity = `${change.expected.dev}:${change.expected.ino}`;
       if (change.expected.ino && identities.has(identity)) throw new Error("Two reviewed paths point to the same file.");
       if (change.expected.ino) identities.add(identity);
     }
-    for (const { change, handle } of pending) {
-      await verify(root, change, handle);
+    for (const entry of pending) {
+      const { change, real } = entry;
+      if (change.expected.missing === true) {
+        if (real !== await checkNewFile(root, change.path)) throw changed(change.path);
+        entry.handle = await fs.open(real, "wx");
+      } else {
+        await verify(root, change, entry.handle);
+      }
+      const handle = entry.handle;
+      if (change.remove) {
+        if (real !== await checkedPath(root, change.path) || !sameReviewFile(created.get(real), await snapshot(handle)))
+          throw changed(change.path);
+        await fs.unlink(real);
+        created.delete(real);
+        written.push({ path: change.path, removed: true });
+        continue;
+      }
+      const identity = await handle.stat();
       const bytes = Buffer.from(change.content);
       let offset = 0;
       while (offset < bytes.length) {
@@ -110,14 +163,18 @@ export async function applyReviewedChanges(root, changes) {
       await handle.sync();
       await handle.close();
       const after = await captureReviewFile(root, change.path);
-      if (!sameIdentity(after, change.expected) || after.content !== change.content)
+      if (!sameIdentity(after, identity) || after.content !== change.content)
         throw new Error("Readback did not match the reviewed content.");
+      if (change.expected.missing === true) {
+        created.set(real, after);
+        if (created.size > 100) created.delete(created.keys().next().value);
+      } else created.delete(real);
       written.push({ path: change.path, after });
     }
     return { written, failure: null };
   } catch (error) {
     return { written, failure: String(error?.message || error) };
   } finally {
-    await Promise.allSettled(pending.map(({ handle }) => handle.close()));
+    await Promise.allSettled(pending.map(({ handle }) => handle?.close()));
   }
 }

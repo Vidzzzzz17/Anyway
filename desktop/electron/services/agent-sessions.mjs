@@ -7,6 +7,12 @@ const MAX_SESSIONS = 100;
 const MAX_EVENTS = 80;
 const cleanText = (value, limit = 500) => String(value ?? "").slice(0, limit);
 
+function inProject(session, project) {
+  if (project === undefined) return true;
+  if (!project || !session.project) return !project && !session.project;
+  return path.relative(session.project, project) === "";
+}
+
 export function createAgentSessionStore(directory) {
   const file = path.join(directory, "agent-sessions.json");
   let queue = Promise.resolve();
@@ -46,7 +52,8 @@ export function createAgentSessionStore(directory) {
         provider: cleanText(input.provider, 40),
         model: cleanText(input.model, 256),
         status: "running",
-        permissionScopes: [...DEFAULT_AGENT_GRANTS],
+        permissionScopes: input.promptOnly ? [] : [...DEFAULT_AGENT_GRANTS],
+        promptOnly: !!input.promptOnly,
         policy: "review-first-v1",
         createdAt: now,
         updatedAt: now,
@@ -86,7 +93,7 @@ export function createAgentSessionStore(directory) {
           changedFiles: Array.isArray(result?.files) ? result.files.length : 0,
           plan: Array.isArray(result?.plan) ? result.plan.slice(0, 6).map((step) => cleanText(step, 180)) : [],
         };
-        session.events.push({ at, kind: "completed", label: "Task proposal ready for review" });
+        session.events.push({ at, kind: "completed", label: session.result.changedFiles ? "Task proposal ready for review" : "Answer ready" });
         session.events = session.events.slice(-MAX_EVENTS);
         return session;
       });
@@ -127,12 +134,13 @@ export function createAgentSessionStore(directory) {
       });
     },
 
-    async list(limit = 30) {
-      return (await readAll()).slice(0, Math.max(1, Math.min(50, Number(limit) || 30))).map((item) => ({
+    async list(limit = 30, project) {
+      return (await readAll()).filter((item) => inProject(item, project)).slice(0, Math.max(1, Math.min(50, Number(limit) || 30))).map((item) => ({
         id: item.id,
         request: item.request,
         mode: item.mode,
         project: item.project,
+        promptOnly: !!item.promptOnly,
         provider: item.provider,
         model: item.model,
         status: item.status,
@@ -146,8 +154,8 @@ export function createAgentSessionStore(directory) {
       }));
     },
 
-    async get(id) {
-      return (await readAll()).find((item) => item.id === id) ?? null;
+    async get(id, project) {
+      return (await readAll()).find((item) => item.id === id && inProject(item, project)) ?? null;
     },
   };
 }

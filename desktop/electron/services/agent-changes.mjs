@@ -1,6 +1,7 @@
 // Converts a multi-file response into review-only changes against captured disk snapshots.
 import { z } from "zod";
 import ts from "typescript";
+import { newFilePath } from "./reviewed-files.mjs";
 
 const anchor = z.object({
   before: z.string().min(1).max(4_000),
@@ -18,18 +19,21 @@ const result = z.object({
 
 const comparable = (text) => text.replace(/\r\n/g, "\n");
 
-export function prepareAgentChanges(step, visible, resolve, baselines) {
+export function prepareAgentChanges(step, visible, resolve, baselines, root = null) {
   const parsed = result.safeParse(step);
   if (!parsed.success) throw new Error("The model returned an invalid multi-file edit. No files were changed.");
   const changes = [];
   const seen = new Set();
   for (const change of parsed.data.files) {
-    const filename = resolve(change.fileName);
-    if (!filename || !visible.has(filename))
+    const existing = resolve(change.fileName);
+    const creating = !existing && root && "content" in change;
+    if (!creating && (!existing || !visible.has(existing)))
       throw new Error("The proposal includes a new or unread file. Open the existing file first and regenerate the proposal.");
-    if (seen.has(filename)) throw new Error("The proposal included the same file twice.");
-    seen.add(filename);
-    const before = baselines.get(filename);
+    const filename = creating ? newFilePath(root, change.fileName) : existing;
+    const key = process.platform === "win32" ? filename.toLowerCase() : filename;
+    if (seen.has(key)) throw new Error("The proposal included the same file twice.");
+    seen.add(key);
+    const before = creating ? { missing: true, content: "" } : baselines.get(filename);
     if (!before) throw new Error("A proposal file changed, is missing, or has unsaved edits. Save or reopen it and regenerate the proposal.");
     const visibleSource = visible.get(filename);
     let updated;
@@ -61,10 +65,11 @@ export function prepareAgentChanges(step, visible, resolve, baselines) {
         right = range.start;
       }
     } else {
-      if (visibleSource !== before.content)
+      if (!creating && visibleSource !== before.content)
         throw new Error("The model tried to replace a file it only saw in part. Use anchored edits instead.");
       updated = change.content;
     }
+    if (updated.includes("\0")) throw new Error("Only text files can be proposed.");
     if (updated === before.content) continue;
     if (/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(filename) && ts.createSourceFile(filename, updated, ts.ScriptTarget.Latest).parseDiagnostics.length)
       throw new Error("An edited JavaScript or TypeScript file failed the syntax check.");
