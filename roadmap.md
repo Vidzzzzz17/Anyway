@@ -16,3 +16,13 @@
 - [ ] Test live AI proposals with a Gateway key end to end: generate, review diff, accept to disk, reject without changes.
 - [ ] Publish signed Windows installers: blocked on code signing certificate, release builds and confirmed download URLs.
 - [ ] Apply exact OS minima and RAM/disk allocations: blocked on revised PRD 1.1 table (uploaded file is PRD 1.0).
+
+## Unified platform direction
+
+See [docs/PRODUCT_VISION.md](docs/PRODUCT_VISION.md) for the product thesis, shared platform architecture, safety boundaries, and phased roadmap for combining autonomous engineering, prompt-to-product building, and a professional IDE.
+
+- [ ] Phase 1: unified task/session model, checkpoints, permissions, persisted history, and verification evidence.
+- [ ] Phase 2: Build workflow, managed dev servers, embedded preview, and visual-to-code iteration.
+- [ ] Phase 3: deeper project graph, semantic retrieval, diagnostics, and safe refactoring.
+- [ ] Phase 4: isolated background jobs, GitHub issue-to-PR delivery, browser verification, and deployment integrations.
+- [ ] Phase 5: team collaboration, organization controls, analytics, and extension API.

@@ -7,6 +7,7 @@ import {
   FileDiff,
   FileText,
   Folder,
+  History,
   Loader2,
   Mic,
   Monitor,
@@ -18,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { ModelInfo, ProposedFile } from "../bridge";
+import { api, type AgentSession, type ModelInfo, type ProposedFile } from "../bridge";
 
 type Phase = "idle" | "thinking" | "review" | "done";
 
@@ -56,6 +57,8 @@ type Props = {
   onOpenFolder: () => void;
   onOpenEditor: () => void;
   onSubmit: () => void;
+  onCancel: () => void;
+  onResumeTask: (request: string) => void;
   onOpenDiff: (fileName?: string) => void;
   onAccept: () => void;
   onDiscard: () => void;
@@ -71,9 +74,23 @@ export function ChatView(props: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [modelMenu, setModelMenu] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historySessions, setHistorySessions] = useState<AgentSession[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const pickerInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    let current = true;
+    setHistoryLoading(true);
+    api.ai.sessions.list(20)
+      .then((items) => { if (current) setHistorySessions(items); })
+      .catch(() => { if (current) setHistorySessions([]); })
+      .finally(() => { if (current) setHistoryLoading(false); });
+    return () => { current = false; };
+  }, [historyOpen]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -133,6 +150,32 @@ export function ChatView(props: Props) {
           <span>New Chat</span>
         </div>
         <div className="chat-top-actions">
+          <div className="task-history-anchor">
+            <button type="button" className="icon-button" title="Task history" onClick={() => setHistoryOpen((open) => !open)}>
+              <History size={15} />
+            </button>
+            {historyOpen ? (
+              <>
+                <div className="menu-scrim" onClick={() => setHistoryOpen(false)} />
+                <div className="model-menu task-history-menu" role="menu" aria-label="Recent tasks">
+                  <div className="task-history-heading">Recent tasks</div>
+                  {historyLoading ? <div className="task-history-empty">Loading task history…</div> : null}
+                  {!historyLoading && historySessions.length === 0 ? <div className="task-history-empty">Your tasks will appear here.</div> : null}
+                  {historySessions.map((session) => (
+                    <div className="task-history-row" key={session.id}>
+                      <div className="task-history-copy">
+                        <span className="task-history-request" title={session.request}>{session.request}</span>
+                        <span className="task-history-meta">{session.status} · {new Date(session.updatedAt).toLocaleString()}</span>
+                      </div>
+                      {session.status !== "running" ? (
+                        <button type="button" className="text-button" onClick={() => { setHistoryOpen(false); props.onResumeTask(session.request); }}>Run again</button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
           {props.hasEditor ? (
             <button type="button" className="chip-button" onClick={props.onOpenEditor}>
               Editor <ArrowUpRight size={13} />
@@ -175,7 +218,8 @@ export function ChatView(props: Props) {
               <>
                 <div className="chat-working">
                   <Loader2 size={15} className="spin" />
-                  <span>{props.mode === "Plan" ? "Building a plan" : "Drafting a change"} with {props.selectedModel?.name ?? "the model"}…</span>
+                  <span>{props.mode === "Plan" ? "Building a plan" : "Working through the task"} with {props.selectedModel?.name ?? "the model"}…</span>
+                  <button type="button" className="text-button" onClick={props.onCancel}>Stop</button>
                 </div>
                 {props.steps.length ? (
                   <ul className="agent-steps">
