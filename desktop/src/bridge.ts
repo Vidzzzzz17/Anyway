@@ -255,7 +255,7 @@ export type TaskQueueItem = {
   prompt: string;
   source: string;
   branch: string | null;
-  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  status: "queued" | "running" | "review" | "completed" | "failed" | "cancelled";
   createdAt: string;
   updatedAt: string;
 };
@@ -423,6 +423,8 @@ export type McpToolResult = {
 export type TermData = { stream: "out" | "err" | "system"; text: string };
 export type TermExit = { code: number | null; signal: string | null };
 export type PreviewState = {
+  error?: string;
+  kind?: "static";
   status: "stopped" | "starting" | "running" | "stopping" | "error";
   url: string | null;
   port: number | null;
@@ -573,6 +575,8 @@ export type AnywayApi = {
       runId?: number;
       promptOnly?: boolean;
       emptyWorkspace?: boolean;
+      queueId?: string;
+      history?: { request: string; result: string }[];
       research?: string;
       request: string;
       mode: "Agent" | "Plan";

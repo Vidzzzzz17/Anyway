@@ -1,7 +1,7 @@
 {
   "name": "anyway-desktop",
   "productName": "Anyway",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Anyway — a review-first AI coding app for Windows",
   "author": "Substrate",
@@ -16,6 +16,7 @@
     "package:mac": "npm run build && electron-builder --mac dmg",
     "package:dir": "npm run build && electron-builder --win --dir",
     "smoke": "node scripts/smoke.mjs",
+    "test:ui": "npm run build && node scripts/check-ui.mjs",
     "test": "node --test --test-concurrency=3 tests/*.test.mjs electron/services/*.test.mjs",
     "test:agent-sessions": "node --test electron/services/agent-sessions.test.mjs electron/services/agent-permissions.test.mjs",
     "test:preview": "node --test electron/services/preview-server.test.mjs",

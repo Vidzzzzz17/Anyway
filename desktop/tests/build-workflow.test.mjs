@@ -90,7 +90,7 @@ test("prompt only strips project data before inference and refuses tool use", as
   const name = path.join(root, "private.txt");
   await fs.writeFile(name, "PRIVATE DATA");
   const input = { ...payload("Do not read files. What is 2+2?"), activeFile: name,
-    files: [{ name, content: "PRIVATE DATA" }], research: "PRIVATE DATA" };
+    files: [{ name, content: "PRIVATE DATA" }], research: "PRIVATE DATA", history: [{ request: "PRIVATE DATA", result: "private.txt" }] };
   for (const text of ["do not read files", "Don’t inspect my workspace", "without reading any project files", "no file access"]) {
     assert.equal(requestPolicy(text, "Agent").isolated, true);
   }
@@ -159,4 +159,47 @@ test("reviewed starter runs in a loopback preview without npm or access to unrel
   for (const asset of ["secret.txt", ".env", "../index.html", "a%2fb.js"]) assert.equal((await fetch(url + asset)).status, 404);
   await manager.stop();
   await assert.rejects(fetch(url));
+});
+test("empty Build repairs malformed JSON once and preserves markdown inside a file", async (t) => {
+  const root = await workspace(t);
+  const content = "Example\n```js\nconsole.log(1)\n```";
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    const turn = JSON.parse(JSON.parse(init.body).messages[1].content);
+    assert.equal(turn.previousTurns[0].result, "Use markdown.");
+    if (++calls === 1) return Response.json({ choices: [{ message: { content: "{" } }] });
+    return answer({ action: "final", summary: "Example", plan: ["Write it"], files: [{ fileName: "sample.md", content }] });
+  });
+  const result = await agentPropose({ ...payload("Build an example"), emptyWorkspace: true,
+    history: [{ request: "Which format?", result: "Use markdown." }] });
+  assert.equal(calls, 2);
+  assert.equal(result.files[0].content, content);
+  assert.deepEqual(await fs.readdir(root), []);
+});
+
+test("two empty Build proposals stop without writes", async (t) => {
+  const root = await workspace(t);
+  const mock = t.mock.method(globalThis, "fetch", async () =>
+    answer({ action: "final", summary: "Nothing", plan: ["Try"], files: [] }));
+  await assert.rejects(agentPropose({ ...payload("Build a welcome page"), emptyWorkspace: true }), /propose|change/i);
+  assert.equal(mock.mock.callCount(), 2);
+  assert.deepEqual(await fs.readdir(root), []);
+});
+
+test("static preview uses nested assets with no dev script and blocks private directories", async (t) => {
+  const root = await workspace(t);
+  await fs.writeFile(path.join(root, "index.html"), "ok");
+  await fs.writeFile(path.join(root, "package.json"), "{}");
+  for (const dir of ["web assets", ".private", "node_modules"]) {
+    await fs.mkdir(path.join(root, dir));
+    await fs.writeFile(path.join(root, dir, "app.css"), "body{}");
+  }
+  const manager = new PreviewServerManager({ getRoot: () => root });
+  try {
+    const { url } = await manager.start();
+    assert.equal(await (await fetch(url + "web%20assets/app.css?v=1")).text(), "body{}");
+    for (const suffix of [".private/app.css", "node_modules/app.css", "..%2fapp.css", "package.json"]) {
+      assert.equal((await fetch(url + suffix)).status, 404);
+    }
+  } finally { await manager.dispose(); }
 });

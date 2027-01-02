@@ -96,6 +96,7 @@ function createWindow() {
 
 function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp) {
   const activeAgents = new Map();
+  const pendingReviews = new Map();
   const previewServer = new PreviewServerManager({ getRoot: files.getRoot });
   previewServer.subscribe((event) => {
     if (!win.isDestroyed()) win.webContents.send("preview:event", event);
@@ -332,7 +333,15 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
     if (event.sender !== win.webContents) throw new Error("Task artifacts are only available to the active Anyway window.");
     return agentSessions.get(sessionId, files.getRoot() ?? "").then((session) => {
       if (!session) throw new Error("This task belongs to a different workspace.");
-      return taskArtifacts.saveChanges(sessionId, changes);
+      return taskArtifacts.saveChanges(sessionId, changes).then(async (record) => {
+        if (session.queueId && record?.changes.length) {
+          const status = record.changes.every((item) => item.status === "accepted") ? "completed" :
+            record.changes.every((item) => item.status === "discarded") ? "cancelled" : "queued";
+          await taskQueue.finishRun(session.id, status);
+          if (pendingReviews.get(event.sender.id) === session.id) pendingReviews.delete(event.sender.id);
+        }
+        return record;
+      });
     });
   });
   handle("ai:artifacts:recordVerification", (sessionId, entry, event) => {
@@ -417,7 +426,9 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
           provider: payload.mode === "Agent" && literalFile(payload.request) ? "local" : payload.provider,
           model: payload.mode === "Agent" && literalFile(payload.request) ? "Exact text" : payload.model,
           promptOnly: payload.promptOnly,
+          queueId: payload.queueId,
         });
+        if (session.queueId) await taskQueue.start(session.queueId, session.project, session.id, payload.request);
         event.sender.send("ai:progress", { kind: "note", label: "Task session created", runId: payload.runId, sessionId: session.id });
       }
       if (workspace !== files.getNavigationWorkspace()) throw new Error("Workspace changed. Start the request again.");
@@ -442,7 +453,14 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
           contextFiles: (payload?.files ?? []).map((f) => f.name),
           completedRoles: payload?.completedRoles ?? [],
         });
+        controller.signal.throwIfAborted();
+        if (session.queueId) {
+          await taskQueue.finishRun(session.id, result.files.length ? "review" : "queued");
+          if (result.files.length) pendingReviews.set(owner, session.id);
+          controller.signal.throwIfAborted();
+        }
         await agentSessions.finish(session.id, result);
+        controller.signal.throwIfAborted();
         result.sessionId = session.id;
         result.planSteps = structuredPlan;
         result.changeLedger = changeLedger;
@@ -459,6 +477,7 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
           contextFiles: (payload?.files ?? []).map((f) => f.name),
           completedRoles: payload?.completedRoles ?? [],
         }).catch(() => {});
+        if (session.queueId) await taskQueue.finishRun(session.id, controller.signal.aborted ? "cancelled" : "failed").catch(() => {});
         await agentSessions.fail(session.id, controller.signal.aborted ? "Task cancelled by the user." : error?.message, controller.signal.aborted);
       }
       throw error;
@@ -467,8 +486,14 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
       if (activeAgents.get(owner) === controller) activeAgents.delete(owner);
     }
   });
-  handle("ai:cancel", (event) => {
-    const controller = activeAgents.get(event.sender.id);
+  handle("ai:cancel", async (event) => {
+    const owner = event.sender.id;
+    const controller = activeAgents.get(owner);
+    const review = pendingReviews.get(owner);
+    if (review && !controller) {
+      pendingReviews.delete(owner);
+      await taskQueue.finishRun(review, "queued", "review");
+    }
     if (!controller) return { cancelled: false };
     controller.abort();
     return { cancelled: true };
@@ -615,6 +640,7 @@ app.whenReady().then(async () => {
     },
   });
   await agentSessions.recoverInterrupted();
+  await taskQueue.recoverInterrupted();
   mainWindow = createWindow();
   registerIpc(mainWindow, agentSessions, taskArtifacts, updater, taskQueue, mcp);
   if (app.isPackaged && !isSmoke) {

@@ -92,3 +92,41 @@ test("launches and stops a real local HTTP dev server", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+async function devProject(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "anyway-dev-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { dev: "node server.mjs" } }));
+  return root;
+}
+
+test("preview waits through 503 and 404 until a usable response", async (t) => {
+  const root = await devProject(t);
+  const child = new EventEmitter();
+  child.kill = () => child.emit("exit", 0);
+  const responses = [503, 404, 200];
+  const manager = new PreviewServerManager({
+    getRoot: () => root, spawn: () => child, platform: "linux", findPort: async () => 43123,
+    fetchImpl: async () => new Response("ready?", { status: responses.shift() }),
+  });
+  try {
+    assert.equal((await manager.start()).status, "running");
+    assert.equal(responses.length, 0);
+  } finally { await manager.dispose(); }
+});
+
+test("stop while reserving a port prevents a late server start", async (t) => {
+  const root = await devProject(t);
+  const port = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const spawn = t.mock.fn();
+  const manager = new PreviewServerManager({
+    getRoot: () => root, spawn, findPort: () => { entered.resolve(); return port.promise; },
+  });
+  const starting = manager.start();
+  await entered.promise;
+  await manager.stop();
+  port.resolve(43123);
+  await assert.rejects(starting, /cancelled/);
+  assert.equal(spawn.mock.callCount(), 0);
+  assert.equal(manager.snapshot().status, "stopped");
+});

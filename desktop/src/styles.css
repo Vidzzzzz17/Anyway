@@ -3972,3 +3972,20 @@ button.status-item:hover {
 }
 .research-detail { display: grid; gap: 3px; padding: 10px 12px; border-radius: 8px; background: var(--panel-soft); }
 .research-detail code { font: 11px/1.45 var(--mono); overflow-wrap: anywhere; user-select: text; }
+/* Review and context controls */
+.draft-actions, .turn-memory, .turn-memory label, .include-file {
+  display: flex; align-items: center; gap: 7px; font-size: 12px;
+}
+.draft-actions { flex-wrap: wrap; }
+.draft-actions .chip-button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-text); }
+.draft-stage { margin: 10px 0 5px; padding: 10px; background: var(--raised); border: 1px solid var(--border); border-radius: 12px; }
+.draft-stage iframe { display: block; border: 0; border-radius: 6px; background: white; width: 100%; height: clamp(240px,42vh,540px); margin: auto; }
+.draft-stage iframe.mobile { width: min(390px,100%); }
+.draft-preview small, .selection-note, .turn-memory { color: var(--text-dim); font-size: 11.5px; line-height: 1.5; }
+.turn-memory { margin: 0 4px 7px; justify-content: space-between; position: relative; }
+.turn-memory summary, .turn-memory label, .include-file, .agent-file-row input { cursor: pointer; }
+.turn-memory details > div { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 4; width: min(100%,550px); padding: 14px;
+  color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--menu-shadow); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28vh; overflow: auto; user-select: text; }
+.turn-memory p { margin: 5px 0 10px; }
+.turn-memory input, .agent-file-row input, .include-file input { accent-color: var(--accent); }

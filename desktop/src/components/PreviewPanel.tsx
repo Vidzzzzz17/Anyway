@@ -208,9 +208,11 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
               <button type="button" className="preview-tool-button" title="Reload preview" onClick={() => guest.current?.reload()}><RotateCw size={14} /></button>
               <button type="button" className="preview-tool-button" title="Stop preview" onClick={onStop}><StopCircle size={14} /></button>
             </>
+          ) : state.status === "starting" ? (
+            <button type="button" className="preview-tool-button" onClick={onStop}>Cancel start</button>
           ) : (
-            <button type="button" className="preview-start-button" onClick={onStart} disabled={state.status === "starting" || state.status === "stopping" || !rootName}>
-              {state.status === "starting" ? "Starting…" : <><Play size={12} /> Start preview</>}
+            <button type="button" className="preview-start-button" onClick={onStart} disabled={state.status === "stopping" || !rootName}>
+              <Play size={12} /> Start preview
             </button>
           )}
           <button type="button" className="preview-tool-button" onClick={() => setLogsOpen((open) => !open)} title="Toggle console output">
@@ -227,7 +229,7 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
         <div className="preview-stage">
           <div className={"preview-device is-" + viewport} style={width ? { width: "min(" + width + "px, 100%)" } : undefined}>
             <div className="preview-address-bar">
-              <span>{state.url}</span>
+              <span>{state.kind === "static" ? "Local preview · index.html" : state.url}</span>
               <button type="button" title="Reload" onClick={() => guest.current?.reload()}><RotateCw size={12} /></button>
             </div>
             <div className="preview-webview-host" ref={host} />
@@ -237,7 +239,7 @@ export function PreviewPanel({ rootName, state, onStart, onStop, onBackChat, onO
         <div className="preview-empty">
           <div className="preview-empty-icon"><Monitor size={19} /></div>
           <h2>{state.status === "starting" ? "Starting your app" : state.status === "stopping" ? "Stopping preview" : "Your app preview"}</h2>
-          <p>{state.status === "starting" ? "Anyway is launching the project's dev script and waiting for it to respond." : state.status === "stopping" ? "Closing the local development server." : "Preview a local index.html or start your project’s dev script."}</p>
+          <p>{state.error ?? (state.status === "starting" ? "Waiting for the local preview to respond." : state.status === "stopping" ? "Closing the local development server." : "Preview a local index.html or start your project’s dev script.")}</p>
           {state.status === "stopped" || state.status === "error" ? (
             <button type="button" className="preview-start-button" onClick={onStart} disabled={!rootName}><Play size={12} /> Start local preview</button>
           ) : null}

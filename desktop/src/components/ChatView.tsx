@@ -1,3 +1,4 @@
+import { DraftPreview } from "./DraftPreview";
 import { requestPolicy } from "../../electron/services/request-policy.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -66,6 +67,14 @@ type Props = {
   summary: string | null;
   steps: string[];
   proposalFiles: ReviewedFile[];
+  selectedFiles: ReviewedFile[];
+  onToggleFile?: (path: string) => void;
+  historyTurns: { request: string; result: string }[];
+  queued: boolean;
+  onQueue: () => Promise<void>;
+  onDetachQueue: () => void;
+  includeHistory: boolean;
+  onHistory: (enabled: boolean) => void;
   privateMode: boolean;
   onPrivacy: (value: boolean) => void;
   canUndo: boolean;
@@ -111,6 +120,7 @@ function providerLabel(provider: string) {
 export function ChatView(props: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [adding, setAdding] = useState(false);
   const [modelMenu, setModelMenu] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -155,7 +165,7 @@ export function ChatView(props: Props) {
   const policy = requestPolicy(props.request, props.mode, props.privateMode);
   const locked = busy || props.phase === "review";
   const local = !!policy.literal && !!props.root;
-  const canSubmit = !!props.request.trim() && !locked && (props.ready || local);
+  const canSubmit = !!props.request.trim() && !adding && !locked && (props.ready || local);
   const draft = (mode: "Agent" | "Plan", text: string) => {
     props.onMode(mode);
     props.onRequest(text);
@@ -388,7 +398,10 @@ export function ChatView(props: Props) {
                       return (
                         <div className="review-file" key={file.fileName}>
                         <div className="agent-file-row">
-                          <FileText size={14} />
+                          {props.onToggleFile && props.proposalFiles.length > 1 ? (
+                            <input type="checkbox" aria-label={"Include " + rel}
+                              checked={props.selectedFiles.includes(file)} onChange={() => props.onToggleFile?.(file.fileName)} />
+                          ) : <FileText size={14} />}
                           <span className="agent-file-name">{name}</span>
                           {"missing" in file.before && <span className="new-file-tag">New</span>}
                           <span className="agent-file-dir">{dir}</span>
@@ -410,6 +423,10 @@ export function ChatView(props: Props) {
                     })}
                   </div>
                 ) : null}
+                <DraftPreview files={props.selectedFiles} />
+                {props.selectedFiles.length < props.proposalFiles.length && (
+                  <div className="selection-note">Only selected files will be applied. Unselected changes will be discarded. Check dependencies before accepting.</div>
+                )}
                 <ol className="agent-plan">
                   {(props.planSteps.length ? props.planSteps : props.plan.map((title, index) => ({ id: `step-${index + 1}`, title, role: "builder", status: "pending" as PlanStepStatus, files: [] }))).map((step, index) => {
                     const nextStatus: PlanStepStatus = step.status === "done" ? "pending" : step.status === "in_progress" ? "done" : "in_progress";
@@ -456,9 +473,10 @@ export function ChatView(props: Props) {
                   </div>
                 ) : null}
                 <div className="agent-card-actions">
-                  <button type="button" className="primary-button" onClick={props.onAccept}>
+                  <button type="button" className="primary-button" disabled={!props.selectedFiles.length} onClick={props.onAccept}>
                     <Check size={14} />
-                    {props.proposalFiles.length > 1 ? `Accept all (${props.proposalFiles.length})` : "Accept"}
+                    {props.selectedFiles.length !== props.proposalFiles.length ? `Accept selected (${props.selectedFiles.length})` :
+                      props.proposalFiles.length > 1 ? `Accept all (${props.proposalFiles.length})` : "Accept"}
                   </button>
                   <button type="button" className="ghost-button" onClick={() => props.onOpenDiff(props.proposalFiles[0]?.fileName)}>
                     Review diff
@@ -535,6 +553,29 @@ export function ChatView(props: Props) {
       </div>
 
       <div className="composer-area">
+        {!locked && props.root && (props.queued || (!policy.readOnly && props.request.trim().length >= 4)) && (
+          <div className="turn-memory">
+            {props.queued ? <>
+              <span>{policy.readOnly ? "Plan leaves this task queued" : "Queued task · Send to start"}</span>
+              <button type="button" className="text-button" onClick={props.onDetachQueue}>Detach draft</button>
+            </> : (
+              <button type="button" className="text-button" disabled={adding}
+                onClick={async () => { setAdding(true); try { await props.onQueue(); } finally { setAdding(false); } }}>
+                <ListChecks size={12} /> {adding ? "Adding…" : "Add to queue"}
+              </button>
+            )}
+          </div>
+        )}
+        {!locked && !policy.isolated && !local && props.historyTurns.length > 0 && (
+          <div className="turn-memory">
+            <label><input type="checkbox" checked={props.includeHistory} onChange={(e) => props.onHistory(e.target.checked)} />
+              Include {props.historyTurns.length === 1 ? "last turn" : props.historyTurns.length + " turns"} in follow-up
+            </label>
+            <details><summary>View context</summary>
+              <div>{props.historyTurns.map((turn, i) => <section key={i}><strong>{turn.request}</strong><p>{turn.result}</p></section>)}</div>
+            </details>
+          </div>
+        )}
         {props.rootName && !policy.isolated && !local && (props.activeFile || props.extraContext.length > 0) ? (
           <div className="composer-context">
             <span className="composer-chip">

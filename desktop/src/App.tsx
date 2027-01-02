@@ -131,7 +131,28 @@ export default function App() {
   const [agentRequest, setAgentRequest] = useState("");
   const [extraContext, setExtraContext] = useState<string[]>([]);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>("idle");
-  const [proposal, setProposal] = useState<ReviewedProposal | null>(null);
+  const [proposal, setProposalState] = useState<ReviewedProposal | null>(null);
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const setProposal = useCallback((value: ReviewedProposal | null) => {
+    setExcluded(new Set());
+    setProposalState(value);
+  }, []);
+  const selectedFiles = useMemo(() => proposal?.files.filter((file) =>
+    proposal.renameToken || !excluded.has(file.fileName)) ?? [], [proposal, excluded]);
+  const toggleFile = (name: string) => {
+    if (proposal?.renameToken || proposalWriteInFlight.current) return;
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+  const [queuedDraft, setQueuedDraft] = useState<{ id: string; prompt: string }>();
+  const queueId = queuedDraft?.prompt === agentRequest.trim() ? queuedDraft.id : undefined;
+  const [turns, setTurns] = useState<{ request: string; result: string; provider: string }[]>([]);
+  const [includeHistory, setIncludeHistory] = useState(true);
+  const [canUndoTask, setCanUndoTask] = useState(false);
   const appliedSession = useRef<string | null>(null);
   const [lastApplied, setLastApplied] = useState<AppliedChange[] | null>(null);
   const [agentPlan, setAgentPlan] = useState<string[] | null>(null);
@@ -271,21 +292,26 @@ export default function App() {
     setAgentError("Task cancelled. No files were changed.");
   }, []);
 
+  const previewRun = useRef(0);
   const startPreview = useCallback(async () => {
+    const id = ++previewRun.current;
     setSurface("preview");
-    setPreviewState((previous) => ({ ...previous, status: "starting" }));
+    setPreviewState((previous) => ({ ...previous, status: "starting", error: undefined }));
     try {
       const next = await api.preview.start();
-      setPreviewState(next);
+      if (previewRun.current === id) setPreviewState(next);
     } catch (error) {
-      setPreviewState((previous) => ({ ...previous, status: "error", url: null }));
+      if (previewRun.current !== id) return;
+      setPreviewState((previous) => ({ ...previous, status: "error", error: errorMessage(error), url: null }));
       setNotice(errorMessage(error));
     }
   }, []);
 
   const stopPreview = useCallback(async () => {
+    const id = ++previewRun.current;
     try {
-      setPreviewState(await api.preview.stop());
+      const stopped = await api.preview.stop();
+      if (previewRun.current === id) setPreviewState(stopped);
     } catch (error) {
       setNotice(errorMessage(error));
     }
@@ -405,6 +431,10 @@ export default function App() {
     void api.ai.cancel().catch(() => {});
     setAgentSteps([]);
     setSentFiles([]);
+    setTurns([]);
+    setQueuedDraft(undefined);
+    setIncludeHistory(true);
+    setCanUndoTask(false);
     setPlanSteps([]);
     setResearchSummary(null);
     setActiveSessionId(null);
@@ -441,6 +471,8 @@ export default function App() {
 
   const adoptFolder = useCallback(
     async (folder: Folder) => {
+      ++previewRun.current;
+      setPreviewState({ status: "stopped", url: null, root: null, port: null, output: [] });
       setRoot(folder);
       setLastApplied(null);
       setAllFiles([]);
@@ -1041,6 +1073,7 @@ export default function App() {
 
     const id = ++agentRequestId.current;
     setLastRequest(request);
+    setCanUndoTask(false);
     setSentFiles([]);
     setVerifications([]);
     setActiveSessionId(null);
@@ -1139,8 +1172,11 @@ export default function App() {
         runId: id,
         request,
         research: researchContext,
+        history: !includeHistory || policy.isolated || policy.literal || focused ? [] :
+          turns.filter((turn) => turn.provider === provider).map(({ request, result }) => ({ request, result })),
         promptOnly: policy.isolated,
         emptyWorkspace,
+        queueId: focused || policy.readOnly ? undefined : queueId,
         mode: policy.readOnly ? "Plan" : "Agent",
         activeFile: files[0]?.name ?? (focused ? tab?.path ?? "" : ""),
         files,
@@ -1150,7 +1186,13 @@ export default function App() {
         ...(focused ? { focused } : {}),
       });
       if (agentRequestId.current !== id) return;
+      if (!focused) setQueuedDraft(undefined);
       if (result.sessionId) setActiveSessionId(result.sessionId);
+      if (!policy.isolated && !policy.literal && !focused) {
+        const summary = [result.summary, ...result.plan, result.files.length ? "Proposed for review. No files written yet." : "Read-only answer."].join("\n");
+        setTurns((prev) => [...(includeHistory ? prev.slice(-3) : []),
+          { request: request.slice(0, 1000), result: summary.slice(0, 1500), provider }]);
+      }
       setPlanSteps(result.planSteps ?? []);
       setChangeLedger(result.changeLedger ?? []);
       setReviewAudit(result.reviewAudit ?? null);
@@ -1183,14 +1225,15 @@ export default function App() {
       setAgentError(errorMessage(error));
       setAgentPhase("idle");
     }
-  }, [agentMode, agentRequest, extraContext, privateMode, proposal, agentPhase, dismissStarter]);
+  }, [agentMode, agentRequest, extraContext, privateMode, proposal, agentPhase, dismissStarter, turns, includeHistory, queueId]);
 
-  const resumeAgentTask = useCallback((request: string, mode?: "Agent" | "Plan", isolated?: boolean) => {
+  const resumeAgentTask = useCallback((request: string, mode?: "Agent" | "Plan", isolated?: boolean, taskId?: string) => {
     if (agentPhase === "thinking" || proposal) {
       setNotice("Finish the current task before loading another draft.");
       return;
     }
     newChat();
+    setQueuedDraft(taskId ? { id: taskId, prompt: request.trim() } : undefined);
     changeMode(mode ?? "Agent");
     if (isolated) setPrivateMode(true);
     setAgentRequest(request.split("\n\nRead-only parallel research brief")[0]);
@@ -1204,10 +1247,10 @@ export default function App() {
   };
 
   const acceptProposal = useCallback(async () => {
-    if (!proposal || proposalWriteInFlight.current) return;
+    if (!proposal || !selectedFiles.length || proposalWriteInFlight.current) return;
     proposalWriteInFlight.current = true;
     const currentRoot = rootRef.current?.root;
-    const changes = proposal.files.map((file) => ({
+    const changes = selectedFiles.map((file) => ({
       path: file.fileName,
       expected: file.before,
       content: file.content,
@@ -1234,6 +1277,7 @@ export default function App() {
       });
       setActivePath(written[0].path);
       appliedSession.current = proposal.sessionId ?? null;
+      setCanUndoTask(true);
       setLastApplied(written.flatMap(({ path, after }) => {
         const before = changes.find((change) => change.path === path)!.expected;
         return after ? [{ path, created: "missing" in before, before: before.content, after }] : [];
@@ -1241,7 +1285,8 @@ export default function App() {
       void refreshExplorer();
       if (changeLedger.length) {
         const updatedLedger = changeLedger.map((item) =>
-          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "accepted" as const } : item,
+          written.some((entry) => entry.path === item.fileName) ? { ...item, status: "accepted" as const } :
+            excluded.has(item.fileName) ? { ...item, status: "discarded" as const } : item,
         );
         setChangeLedger(updatedLedger);
         if (proposal.sessionId) void api.ai.artifacts.saveChanges(proposal.sessionId, updatedLedger).catch(() => {});
@@ -1254,10 +1299,16 @@ export default function App() {
       setAgentPhase("done");
       setSurface("editor");
       const count = written.length;
+      const skipped = proposal.files.length - selectedFiles.length;
+      if (proposal.sessionId && proposal.model !== "Exact text") {
+        setTurns((prev) => prev.map((turn, i) => i === prev.length - 1 && turn.request === lastRequest?.slice(0, 1000)
+          ? { ...turn, result: ("Applied only " + written.map((file) => baseName(file.path)).join(", ") + ". " + proposal.summary).slice(0, 1500) }
+          : turn));
+      }
       setAgentResult(
         failure
-          ? `Applied ${count} of ${proposal.files.length} files. ${failure}`
-          : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}. Review the editor, then commit when ready.`,
+          ? `Applied ${count} of ${selectedFiles.length} selected files. ${failure}`
+          : `Applied ${count === 1 ? baseName(written[0].path) : `${count} files`}.${skipped ? ` Left ${skipped} unselected.` : ""}`,
       );
       if (failure) setNotice(failure);
       void refreshGit();
@@ -1267,7 +1318,7 @@ export default function App() {
     } finally {
       proposalWriteInFlight.current = false;
     }
-  }, [proposal, refreshGit, changeLedger, refreshExplorer]);
+  }, [proposal, selectedFiles, excluded, lastRequest, refreshGit, changeLedger, refreshExplorer]);
 
   const undoAccepted = useCallback(async () => {
     if (!lastApplied || proposalWriteInFlight.current) return;
@@ -1298,6 +1349,8 @@ export default function App() {
       );
       const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
       setLastApplied(remaining.length ? remaining : null);
+      setCanUndoTask(remaining.length > 0);
+      setTurns([]);
       if (activeSessionId === appliedSession.current && changeLedger.length) {
         const updatedLedger = changeLedger.map((item) =>
           written.some((entry) => entry.path === item.fileName) ? { ...item, status: "undone" as const } : item,
@@ -1327,8 +1380,9 @@ export default function App() {
     setAgentPlan(null);
     setAgentSummary(null);
     setAgentPhase("done");
+    setTurns((prev) => prev.filter((turn, i) => i !== prev.length - 1 || turn.request !== lastRequest?.slice(0, 1000)));
     setAgentResult("Proposal discarded. Files on disk are unchanged.");
-  }, [activeSessionId, changeLedger]);
+  }, [activeSessionId, changeLedger, lastRequest]);
 
   const openProposalDiff = useCallback(
     (target?: string) => {
@@ -1672,8 +1726,12 @@ export default function App() {
             </option>)}
           </select>
         ) : null}
-        <button type="button" className="primary-button" onClick={() => void acceptProposal()}>
-          {proposal && proposal.files.length > 1 ? "Accept all" : "Accept"}
+        {proposal && !proposal.renameToken && proposal.files.length > 1 && (
+          <label className="include-file"><input type="checkbox" checked={!excluded.has(diffState.filePath)}
+            onChange={() => toggleFile(diffState.filePath)} /> Include</label>
+        )}
+        <button type="button" className="primary-button" disabled={!selectedFiles.length} onClick={() => void acceptProposal()}>
+          {proposal && proposal.files.length > 1 ? "Accept " + selectedFiles.length : "Accept"}
         </button>
         <button type="button" className="ghost-button danger" onClick={discardProposal}>
           Discard
@@ -1861,7 +1919,24 @@ export default function App() {
               summary={agentSummary}
               steps={agentSteps}
               proposalFiles={proposal?.files ?? []}
-              canUndo={!!lastApplied && agentResult?.startsWith("Applied ") === true}
+              canUndo={!!lastApplied && canUndoTask}
+              selectedFiles={selectedFiles}
+              onToggleFile={proposal?.renameToken ? undefined : toggleFile}
+              historyTurns={turns.filter((turn) => turn.provider === selectedModel?.provider)}
+              queued={!!queueId}
+              onDetachQueue={() => setQueuedDraft(undefined)}
+              onQueue={async () => {
+                const prompt = agentRequest.trim();
+                if (!root || prompt.length < 4) return;
+                try {
+                  const item = await api.queue.add({ prompt, source: "composer" });
+                  if (rootRef.current !== root) return;
+                  setQueuedDraft({ id: item.id, prompt });
+                  setNotice("Queued in Workspace Hub. Send to start now or open a new chat.");
+                } catch (error) { setNotice(errorMessage(error)); }
+              }}
+              includeHistory={includeHistory}
+              onHistory={setIncludeHistory}
               onUndo={() => void undoAccepted()}
               resultText={agentResult}
               errorText={agentError}
@@ -1931,7 +2006,10 @@ export default function App() {
                         <Undo2 size={11} />
                         Undo last change
                       </button>
-                      <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("test")} disabled={terminalRunning}>
+                      {lastApplied.some((file) => /\.(html?|css|[jt]sx)$/i.test(file.path)) && (
+                      <button type="button" className="undo-chip" onClick={() => setSurface("preview")}>Preview changes</button>
+                    )}
+                    <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("test")} disabled={terminalRunning}>
                         Review test…
                       </button>
                     </>

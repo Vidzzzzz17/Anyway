@@ -26,7 +26,7 @@ type Props = {
   rootName: string | null;
   activeSessionId: string | null;
   onClose: () => void;
-  onResumeTask: (request: string, mode?: "Plan" | "Agent", isolated?: boolean) => void;
+  onResumeTask: (request: string, mode?: "Plan" | "Agent", isolated?: boolean, queueId?: string) => void;
   onOpenFolderAt: (dir: string) => void;
   onOpenReplaceProposal: (proposal: ReviewedProposal) => void;
   onNotice: (message: string) => void;
@@ -359,7 +359,7 @@ export function WorkspaceHubDialog(props: Props) {
                       <span className="hub-row-title">{session.request.split("\n\nRead-only parallel research brief")[0]}</span>
                       {session.result?.summary && <span className="hub-row-meta">{session.result.summary}</span>}
                       <span className="hub-row-meta">
-                        {session.status} · {session.mode === "Agent" ? "Build" : "Plan"}{session.promptOnly ? " · Prompt only" : ""}
+                        {artifact?.changes?.some((change) => change.status === "proposed") ? "proposed" : session.status} · {session.mode === "Agent" ? "Build" : "Plan"}{session.promptOnly ? " · Prompt only" : ""}
                         {artifact?.plan?.length ? ` · ${artifact.plan.filter((s) => s.status === "done").length}/${artifact.plan.length} steps` : ""}
                         {artifact?.changes?.length ? ` · ${artifact.changes.length} files` : ""}
                         {passed ? ` · ${passed} passed` : ""}
@@ -379,7 +379,7 @@ export function WorkspaceHubDialog(props: Props) {
 
           {tab === "queue" ? (
             <div className="hub-section">
-              <p className="hub-note">Import a public GitHub issue or queue engineering tasks. Tasks never execute silently until you click Run.</p>
+              <p className="hub-note">Import a public GitHub issue or save a task for this workspace.</p>
               <div className="hub-inline-form">
                 <input
                   value={issueRef}
@@ -419,6 +419,7 @@ export function WorkspaceHubDialog(props: Props) {
                   <Plus size={13} /> Queue
                 </button>
               </div>
+              <p className="hub-note">Open a draft and send it to start. Only fully accepted changes count as completed. Partial edits return to the queue.</p>
               {queueItems.length === 0 ? <p className="hub-muted">Your task queue is empty.</p> : null}
               {queueItems.map((item) => (
                 <div className="hub-row" key={item.id}>
@@ -429,16 +430,18 @@ export function WorkspaceHubDialog(props: Props) {
                   <button
                     type="button"
                     className="chip-button"
+                    disabled={item.status === "running"}
                     onClick={() => {
                       props.onClose();
-                      props.onResumeTask(item.prompt);
+                      props.onResumeTask(item.prompt, "Agent", false, item.id);
                     }}
                   >
-                    <Play size={11} /> Open draft
+                    <Play size={11} /> {item.status === "queued" ? "Open draft" : "Retry draft"}
                   </button>
                   <button
                     type="button"
                     className="icon-button"
+                    disabled={item.status === "running"}
                     title="Remove from queue"
                     onClick={() => void api.queue.remove(item.id).then(() => api.queue.list()).then(setQueueItems).catch(() => {})}
                   >

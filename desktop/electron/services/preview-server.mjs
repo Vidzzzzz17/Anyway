@@ -60,6 +60,7 @@ export class PreviewServerManager {
     this.state = { status: "stopped", url: null, port: null, root: null, output: [] };
     this.listeners = new Set();
     this.startPromise = null;
+    this.generation = 0;
   }
 
   subscribe(listener) {
@@ -86,41 +87,56 @@ export class PreviewServerManager {
   async start() {
     if (this.startPromise) return this.startPromise;
     if (this.state.status === "running") return this.snapshot();
-    this.startPromise = this.startInternal();
+    const generation = ++this.generation;
+    const pending = this.startInternal(generation);
+    this.startPromise = pending;
     try {
-      return await this.startPromise;
+      return await pending;
+    } catch (error) {
+      if (generation !== this.generation) throw new Error("Preview start cancelled.");
+      const message = String(error?.message ?? error);
+      const output = [...this.state.output];
+      await this.stop();
+      if (this.generation === generation + 1) {
+        this.state = { ...this.state, status: "error", url: null, error: message, output };
+        this.publish({ type: "state", state: this.snapshot() });
+      }
+      throw error;
     } finally {
-      this.startPromise = null;
+      if (this.startPromise === pending) this.startPromise = null;
     }
   }
 
-  async startInternal() {
+  async startInternal(generation) {
     const selectedRoot = this.getRoot();
     if (!selectedRoot) throw new Error("Open a project folder before starting its preview.");
+    const ensureCurrent = () => {
+      if (generation !== this.generation || selectedRoot !== this.getRoot())
+        throw new Error("Preview start cancelled.");
+    };
     const root = await fs.realpath(selectedRoot);
+    ensureCurrent();
     const packagePath = path.join(root, "package.json");
     let packageJson;
     try {
       packageJson = JSON.parse(await fs.readFile(packagePath, "utf8"));
     } catch (error) {
-      if (error.code === "ENOENT") {
-        const preview = await startStaticPreview(root);
-        if (this.getRoot() !== selectedRoot) {
-          preview.close();
-          throw new Error("The workspace changed while starting preview.");
-        }
-        this.staticPreview = preview;
-        this.state = { status: "running", url: preview.url, port: preview.port, root, output: [] };
-        this.publish({ type: "state", state: this.snapshot() });
-        return this.snapshot();
-      }
-      throw new Error("Fix the invalid package.json to start a project preview.");
+      if (error.code !== "ENOENT") throw new Error("Fix the invalid package.json to start a project preview.");
     }
-    if (typeof packageJson.scripts?.dev !== "string" || !packageJson.scripts.dev.trim()) {
-      throw new Error("This project does not define a dev script in package.json.");
+    ensureCurrent();
+    if (typeof packageJson?.scripts?.dev !== "string" || !packageJson.scripts.dev.trim()) {
+      if (packageJson && !(await fs.lstat(path.join(root, "index.html")).catch(() => null))?.isFile())
+        throw new Error("This project does not define a dev script in package.json. Add a dev script or index.html.");
+      const preview = await startStaticPreview(root);
+      try { ensureCurrent(); } catch (error) { preview.close(); throw error; }
+      this.staticPreview = preview;
+      this.state = { status: "running", url: preview.url, port: preview.port, root, output: [], kind: "static" };
+      this.publish({ type: "state", state: this.snapshot() });
+      return this.snapshot();
     }
     const manager = await detectPackageManager(root, packageJson);
     const port = await this.findPort();
+    ensureCurrent();
     const command = resolvePreviewCommand(packageJson, manager, port);
     this.state = { status: "starting", url: null, port, root, output: [] };
     this.publish({ type: "state", state: this.snapshot() });
@@ -143,10 +159,10 @@ export class PreviewServerManager {
     this.child = child;
     let exited = false;
     let exitInfo = null;
-    child.stdout?.on("data", (chunk) => this.append("out", chunk));
-    child.stderr?.on("data", (chunk) => this.append("err", chunk));
+    child.stdout?.on("data", (chunk) => { if (generation === this.generation) this.append("out", chunk); });
+    child.stderr?.on("data", (chunk) => { if (generation === this.generation) this.append("err", chunk); });
     child.once("error", (error) => {
-      this.append("err", error.message);
+      if (generation === this.generation) this.append("err", error.message);
       exited = true;
       exitInfo = { code: null, signal: null, error: error.message };
     });
@@ -161,7 +177,9 @@ export class PreviewServerManager {
     });
 
     const deadline = this.now() + START_TIMEOUT_MS;
+    let lastStatus;
     while (this.now() < deadline) {
+      ensureCurrent();
       if (exited) {
         this.state = { ...this.state, status: "error", url: null };
         this.publish({ type: "state", state: this.snapshot() });
@@ -169,27 +187,32 @@ export class PreviewServerManager {
       }
       try {
         const response = await this.fetchImpl(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(1200), redirect: "manual" });
-        if (response && (response.status < 500 || response.status === 503)) {
+        await response?.body?.cancel?.().catch(() => {});
+        lastStatus = response?.status;
+        if (lastStatus >= 200 && lastStatus < 400 && generation === this.generation && this.child === child && !exited && this.getRoot() === selectedRoot) {
           this.state = { ...this.state, status: "running", url: `http://127.0.0.1:${port}` };
           this.publish({ type: "state", state: this.snapshot() });
           return this.snapshot();
         }
       } catch {}
+      ensureCurrent();
       await sleep(250);
     }
 
-    await this.stop();
-    this.state = { ...this.state, status: "error", url: null };
-    this.publish({ type: "state", state: this.snapshot() });
-    throw new Error("The dev server did not respond on its local preview port within 45 seconds. Check the server output.");
+    ensureCurrent();
+    throw new Error(lastStatus
+      ? "The preview returned HTTP " + lastStatus + ". Check the server output and restart."
+      : "The dev server did not respond within 45 seconds. Check the server output.");
   }
 
   async stop() {
+    const generation = ++this.generation;
+    this.startPromise = null;
     this.staticPreview?.close();
     this.staticPreview = null;
     const child = this.child;
     if (!child) {
-      this.state = { ...this.state, status: "stopped", url: null };
+      this.state = { status: "stopped", url: null, port: null, root: null, output: [] };
       this.publish({ type: "state", state: this.snapshot() });
       return this.snapshot();
     }
@@ -214,7 +237,8 @@ export class PreviewServerManager {
       try { child.kill?.("SIGKILL"); } catch {}
       this.child = null;
     }
-    this.state = { ...this.state, status: "stopped", url: null };
+    if (generation !== this.generation) return this.snapshot();
+    this.state = { status: "stopped", url: null, port: null, root: null, output: [] };
     this.publish({ type: "state", state: this.snapshot() });
     return this.snapshot();
   }

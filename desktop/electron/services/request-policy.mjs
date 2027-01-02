@@ -25,6 +25,7 @@ export function scopeRequest(payload) {
     ...payload,
     mode: policy.readOnly ? "Plan" : payload.mode,
     promptOnly: policy.isolated,
-    ...(omitContext ? { activeFile: "", files: [], research: "", completedRoles: [] } : {}),
+    queueId: policy.readOnly || payload.focused ? undefined : payload.queueId,
+    ...(omitContext ? { activeFile: "", files: [], research: "", history: [], completedRoles: [] } : {}),
   };
 }

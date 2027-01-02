@@ -46,7 +46,8 @@ export function createAgentSessionStore(directory) {
       const now = new Date().toISOString();
       const session = {
         id: randomUUID(),
-        request: cleanText(input.request, 1200),
+        request: cleanText(input.request, 16_000),
+        queueId: input.queueId ? cleanText(input.queueId, 80) : null,
         mode: input.mode === "Plan" ? "Plan" : "Agent",
         project: cleanText(input.project, 500),
         provider: cleanText(input.provider, 40),
