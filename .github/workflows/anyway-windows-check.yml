@@ -1,0 +1,40 @@
+name: Anyway Windows desktop check
+
+on:
+  push:
+    branches: [codex/anyway-0.2.1-workflows]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/anyway-windows-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package without publishing
+        run: npx electron-builder --win --dir --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Check packaged Electron window
+        run: npm run smoke -- release/win-unpacked/Anyway.exe
+        timeout-minutes: 2
