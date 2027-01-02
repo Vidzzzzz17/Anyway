@@ -1,158 +1,192 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, type ProjectTestPreview, type ProjectTestResult, type ProjectTestLocation } from "../bridge";
+import { CheckCircle2, CircleAlert, Loader2, ShieldCheck, Wrench } from "lucide-react";
+import { api, errorMessage, type CheckKind, type ProjectTestPreview, type ProjectTestResult, type ProjectTestLocation } from "../bridge";
 
-export function ProjectTestDialog({ kind, onClose, onOpenFrame, onResult, onFixFailure }: {
-  kind: "test" | "typecheck";
+type Props = {
+  kind: "test" | "typecheck" | "suite";
   onClose: () => void;
   onOpenFrame: (frame: ProjectTestLocation) => Promise<void>;
-  onResult?: (kind: "test" | "typecheck", result: ProjectTestResult) => void;
-  onFixFailure?: (kind: "test" | "typecheck", result: ProjectTestResult) => void;
-}) {
-  const label = kind === "typecheck" ? "typecheck" : "test";
+  onResult: (kind: CheckKind, result: ProjectTestResult) => void;
+  onFixFailure?: (kind: CheckKind, result: ProjectTestResult) => Promise<void>;
+  unsaved: boolean;
+  matchedTests?: string[];
+};
+
+const labels = {
+  passed: "Passed", failed: "Failed", "timed-out": "Timed out",
+  cancelled: "Cancelled", error: "Could not start",
+};
+
+export function ProjectTestDialog({ kind, onClose, onOpenFrame, onResult, onFixFailure, unsaved, matchedTests }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef(false);
-  const [preview, setPreview] = useState<ProjectTestPreview | null>(null);
-  const [result, setResult] = useState<ProjectTestResult | null>(null);
+  const stopped = useRef(false);
+  const [checks, setChecks] = useState<ProjectTestPreview[]>([]);
+  const [selected, setSelected] = useState<CheckKind[]>([]);
+  const [results, setResults] = useState<Partial<Record<CheckKind, ProjectTestResult>>>({});
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [current, setCurrent] = useState<CheckKind | null>(null);
+  const [finished, setFinished] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [review, setReview] = useState(0);
   const [opening, setOpening] = useState(false);
+  const previous = useRef<CheckKind[] | null>(null);
 
   useEffect(() => {
     const modal = dialog.current;
     modal?.showModal();
-    return () => modal?.close();
+    return () => {
+      stopped.current = true;
+      if (running.current) void api.projectTest.cancel().catch(() => {});
+      modal?.close();
+    };
   }, []);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setPreview(null);
+    setChecks([]);
+    setResults({});
+    setFinished(false);
     setError("");
-    setResult(null);
-    void api.projectTest.preview(kind)
-      .then((reply) => { if (active) setPreview(reply); })
-      .catch((error: unknown) => { if (active) setError(errorMessage(error)); })
+    const request = kind === "suite" ? api.projectTest.suite() : api.projectTest.preview(kind).then((item) => [item]);
+    void request.then((items) => {
+      if (!active) return;
+      setChecks(items);
+      const defaults = previous.current ?? ["test", "typecheck"];
+      setSelected(items.map((item) => item.kind).filter((name) => defaults.includes(name)));
+    }).catch((e) => { if (active) setError(errorMessage(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [review, kind]);
 
+  const chosen = checks.filter((item) => selected.includes(item.kind));
+  const failed = chosen.find((item) => results[item.kind]?.status === "failed");
+  const passed = chosen.filter((item) => results[item.kind]?.status === "passed").length;
+  const busy = current !== null;
+
   const run = async () => {
-    if (!preview || running.current) return;
+    if (!chosen.length || running.current || finished) return;
     running.current = true;
+    stopped.current = false;
+    previous.current = selected;
     setError("");
-    setBusy(true);
-    const { token } = preview;
     try {
-      const outcome = await api.projectTest.run(token);
-      setResult(outcome);
-      onResult?.(kind, outcome);
-    } catch (error) {
-      setError(errorMessage(error));
+      for (const item of chosen) {
+        if (stopped.current) break;
+        setCurrent(item.kind);
+        const result = await api.projectTest.run(item.token);
+        if (!dialog.current?.open) break;
+        setResults((prev) => ({ ...prev, [item.kind]: result }));
+        onResult(item.kind, result);
+        if (result.status !== "passed") break;
+      }
+    } catch (e) {
+      setError(errorMessage(e));
     } finally {
       running.current = false;
-      setBusy(false);
+      setCurrent(null);
       setStopping(false);
-      setPreview(null);
+      setFinished(true);
     }
   };
 
   const stop = async () => {
+    stopped.current = true;
     setStopping(true);
-    try {
-      await api.projectTest.cancel();
-    } catch (error) {
-      setError(errorMessage(error));
-      setStopping(false);
-    }
+    try { await api.projectTest.cancel(); }
+    catch (e) { setError(errorMessage(e)); setStopping(false); }
   };
 
-  const openFrame = async (frame: ProjectTestLocation) => {
-    if (opening) return;
+  const open = async (action: () => Promise<void>) => {
+    if (opening || running.current) return;
     setOpening(true);
     setError("");
-    try { await onOpenFrame(frame); }
-    catch (error) { setError(errorMessage(error)); }
+    try { await action(); }
+    catch (e) { setError(errorMessage(e)); }
     finally { setOpening(false); }
   };
 
-  const status = result && {
-    passed: "Passed",
-    failed: "Failed",
-    "timed-out": "Timed out",
-    cancelled: "Cancelled",
-    error: "Could not start the check",
-  }[result.status];
-
+  const reviewing = !busy && !finished;
   return (
-    <dialog
-      ref={dialog}
-      className="modal project-test-dialog"
-      aria-labelledby="project-test-title"
-      style={{ width: "min(620px, 90vw)", maxHeight: "80vh", color: "inherit", padding: 0 }}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!running.current) onClose();
-      }}
-    >
+    <dialog ref={dialog} className="modal project-test-dialog" aria-labelledby="project-test-title"
+      onCancel={(event) => { event.preventDefault(); if (!running.current && !opening) onClose(); }}>
       <div className="modal-header">
-        <h2 className="modal-title" id="project-test-title">Project {label}</h2>
+        <h2 className="modal-title" id="project-test-title"><ShieldCheck size={16} />
+          {kind === "suite" ? "Verify changes" : "Project " + kind}
+        </h2>
+        <span className="field-label" role="status">
+          {loading ? "Reading scripts…" : current ? (stopping ? "Stopping…" : "Running " + current) :
+            finished ? passed + " of " + chosen.length + " passed" : chosen.length + " selected"}
+        </span>
       </div>
       <div className="modal-body">
-        {loading ? <p role="status">Checking the project’s root package.json…</p> : null}
-        {preview ? (
-          <section aria-label="Project check approval details">
-            <p className="field-label">Working folder</p>
-            <p style={{ overflowWrap: "anywhere" }}>{preview.workspace}</p>
-            <p className="field-label">Command</p>
-            <code>{preview.command}</code>
-            <p className="field-label">Existing scripts.{kind} entry</p>
-            <pre className="terminal-output" style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{preview.script}</pre>
-            <p>This runs local project code with access to your files and network. Continue only if you trust it. Automatic pre/post scripts are skipped.</p>
-            <p>The run stops after {Math.round(preview.timeoutMs / 1000)} seconds, or you can stop it yourself.</p>
+        {checks.length > 0 && <>
+          <div className="check-folder">{checks[0].workspace}</div>
+          {reviewing && unsaved && <p className="modal-copy">Unsaved edits are excluded. These checks use the files on disk.</p>}
+          {reviewing && matchedTests?.length ? (
+            <details className="check-impact">
+              <summary>{matchedTests.length} potentially affected test files</summary>
+              {matchedTests.map((file) => <code key={file}>{file}</code>)}
+              <p className="modal-copy">The test script determines which files actually run.</p>
+            </details>
+          ) : null}
+          <section className="check-list" aria-label="Project checks">
+            {(reviewing ? checks : chosen).map((item) => {
+              const result = results[item.kind];
+              const active = current === item.kind;
+              return (
+                <div className="check-row" key={item.kind}>
+                  <label className="check-heading">
+                    {reviewing && kind === "suite" && <input type="checkbox" aria-label={"Include " + item.kind}
+                      checked={selected.includes(item.kind)} onChange={(event) => setSelected(event.target.checked ?
+                        [...selected, item.kind] : selected.filter((name) => name !== item.kind))} />}
+                    <code>{item.command}</code>
+                    {!reviewing && <span className={"check-pill " + (result?.status ?? "")}>
+                      {active ? <Loader2 size={13} /> : result?.status === "passed" ? <CheckCircle2 size={13} /> :
+                        result ? <CircleAlert size={13} /> : null}
+                      {result ? labels[result.status] : active ? "Running" : finished ? "Skipped" : "Waiting"}
+                    </span>}
+                  </label>
+                  {reviewing && <pre className="check-script">{item.script}</pre>}
+                  {result && <>
+                    {result.locations.map((frame) => (
+                      <button type="button" className="text-button" key={frame.path + ":" + frame.line + ":" + frame.column}
+                        disabled={opening || busy} onClick={() => void open(() => onOpenFrame(frame))}>
+                        {frame.relative}:{frame.line}:{frame.column}
+                      </button>
+                    ))}
+                    <details open={result.status !== "passed"} className="check-output">
+                      <summary>Output{result.exitCode !== null ? " · exit " + result.exitCode : ""}{result.truncated ? " · truncated" : ""}</summary>
+                      <pre className="terminal-output">{result.output || "No output."}</pre>
+                    </details>
+                  </>}
+                </div>
+              );
+            })}
           </section>
-        ) : null}
-        {busy ? <p role="status">{stopping ? `Stopping the ${label}…` : `Running the approved ${label}…`}</p> : null}
-        {error ? <p role="alert" className="form-message is-error">{error}</p> : null}
-        {result ? (
-          <section aria-label="Project check result">
-            <p role="status" className="project-test-status">
-              <strong>{status}{result.exitCode === null ? "" : ` (exit ${result.exitCode})`}</strong>
-            </p>
-            {result.locations.length > 0 ? (
-              <section aria-label="Reported workspace locations">
-                <p className="field-label">Open a reported source location</p>
-                {result.locations.map((frame) => (
-                  <button type="button" className="ghost-button project-test-frame"
-                    key={`${frame.path}:${frame.line}:${frame.column}`}
-                    disabled={opening} onClick={() => void openFrame(frame)}>
-                    {frame.relative}:{frame.line}:{frame.column}
-                  </button>
-                ))}
-              </section>
-            ) : null}
-            {result.truncated ? <p>Older output was omitted to keep this view responsive.</p> : null}
-            <pre className="terminal-output" style={{ maxHeight: "16rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result.output || "No output."}</pre>
-          </section>
-        ) : null}
-        <div className="modal-actions">
-          {busy ? (
-            <button type="button" className="ghost-button" onClick={() => void stop()} disabled={stopping}>Stop {label}</button>
-          ) : (
-            <button type="button" className="ghost-button" onClick={onClose} autoFocus>{preview ? "Cancel" : "Close"}</button>
-          )}
-          {preview && !busy ? (
-            <button type="button" className="primary-button" onClick={() => void run()}>Run npm {label}</button>
-          ) : null}
-          {!loading && !busy && !preview && result && result.status !== "passed" && onFixFailure ? (
-            <button type="button" className="ghost-button" onClick={() => onFixFailure(kind, result)}>Fix failures</button>
-          ) : null}
-          {!loading && !busy && !preview ? (
-            <button type="button" className="primary-button" onClick={() => setReview((value) => value + 1)}>Review another run</button>
-          ) : null}
-        </div>
+          {reviewing && <p className="modal-copy">
+            Only run scripts you trust. They can access files and the network. Pre/post hooks are skipped.
+            Checks run in order and stop on the first failure or after {Math.round(checks[0].timeoutMs / 1000)} seconds per script.
+          </p>}
+          {failed && onFixFailure && <p className="modal-copy">Draft a repair with a diagnostic excerpt and reported files. Review it for sensitive details before sending.</p>}
+        </>}
+        {error && <p role="alert" className="form-message is-error">{error}</p>}
+      </div>
+      <div className="modal-actions">
+        {busy ? <button type="button" className="ghost-button" onClick={() => void stop()} disabled={stopping}>Stop checks</button> : <>
+          <button type="button" className="ghost-button" onClick={onClose} disabled={opening} autoFocus>{reviewing ? "Cancel" : "Close"}</button>
+          {reviewing && checks.length > 0 && <button type="button" className="primary-button" disabled={!chosen.length} onClick={() => void run()}>
+            {kind === "suite" ? "Run selected (" + chosen.length + ")" : "Run npm " + kind}
+          </button>}
+          {!loading && (finished || !checks.length) && <button type="button" className="ghost-button" disabled={opening}
+            onClick={() => setReview((value) => value + 1)}>Review another run</button>}
+          {failed && onFixFailure && <button type="button" className="primary-button" disabled={opening}
+            onClick={() => void open(() => onFixFailure(failed.kind, results[failed.kind]!))}>
+            <Wrench size={13} /> Draft repair
+          </button>}
+        </>}
       </div>
     </dialog>
   );

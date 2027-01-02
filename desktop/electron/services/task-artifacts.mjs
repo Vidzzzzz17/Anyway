@@ -143,6 +143,8 @@ export function createTaskArtifactStore(directory) {
       return mutate((records) => {
         const record = upsert(records, sessionId);
         const allowed = new Set(["proposed", "accepted", "discarded", "undone"]);
+        // A run against the previous state cannot validate newly applied or undone edits.
+        record.verifications = [];
         record.changes = (Array.isArray(changes) ? changes : []).slice(0, MAX_CHANGES).map((item) => ({
           fileName: clean(item?.fileName, 400),
           relative: clean(item?.relative || item?.fileName, 400),
@@ -159,7 +161,7 @@ export function createTaskArtifactStore(directory) {
       if (!sessionId) return null;
       return mutate((records) => {
         const record = upsert(records, sessionId);
-        const allowedKind = new Set(["test", "typecheck", "preview"]);
+        const allowedKind = new Set(["test", "typecheck", "lint", "build", "preview"]);
         const allowedStatus = new Set(["passed", "failed", "timed-out", "cancelled", "error"]);
         const observed = {
           id: `${Date.now()}-${record.verifications.length + 1}`,

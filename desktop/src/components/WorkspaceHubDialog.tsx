@@ -351,8 +351,9 @@ export function WorkspaceHubDialog(props: Props) {
               {!busy && sessions.length === 0 ? <p className="hub-muted">No task sessions recorded yet.</p> : null}
               {sessions.map((session) => {
                 const artifact = artifacts[session.id];
-                const passed = artifact?.verifications?.filter((item) => item.status === "passed").length ?? 0;
-                const failed = artifact?.verifications?.filter((item) => item.status === "failed").length ?? 0;
+                const latest = artifact?.verifications?.filter((item, index, rows) => rows.findIndex((row) => row.kind === item.kind) === index);
+                const passed = latest?.filter((item) => item.status === "passed").length ?? 0;
+                const failed = latest?.filter((item) => item.status !== "passed").length ?? 0;
                 return (
                   <div className="hub-row" key={session.id}>
                     <div className="hub-row-main">
@@ -363,7 +364,7 @@ export function WorkspaceHubDialog(props: Props) {
                         {artifact?.plan?.length ? ` · ${artifact.plan.filter((s) => s.status === "done").length}/${artifact.plan.length} steps` : ""}
                         {artifact?.changes?.length ? ` · ${artifact.changes.length} files` : ""}
                         {passed ? ` · ${passed} passed` : ""}
-                        {failed ? ` · ${failed} failed` : ""}
+                        {failed ? ` · ${failed} not passed` : ""}
                       </span>
                     </div>
                     {session.status !== "running" ? (

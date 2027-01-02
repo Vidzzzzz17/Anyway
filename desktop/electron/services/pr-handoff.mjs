@@ -47,7 +47,8 @@ export async function buildPrHandoff({ workspace, session = null, artifact = nul
   const title = cleanLine(session?.result?.summary || session?.request || `Update on ${branch || "workspace"}`, 72);
   const planLines = (artifact?.plan ?? []).map((step) => `- [${step.status === "done" ? "x" : " "}] ${cleanLine(step.title, 140)}`);
   const ledgerLines = (artifact?.changes ?? []).map((item) => `- \`${item.relative}\` (+${item.added} / -${item.removed}, ${item.status})`);
-  const verifications = (artifact?.verifications ?? []).slice(0, 8);
+  const verifications = (artifact?.verifications ?? []).filter((item, index, all) =>
+    all.findIndex((entry) => entry.kind === item.kind) === index);
   const verificationLines = verifications.length
     ? verifications.map((item) => `- **${item.kind}**: ${item.status}${item.exitCode !== null ? ` (exit ${item.exitCode})` : ""} — ${cleanLine(item.summary, 160)}`)
     : ["- Not run yet — run reviewed `test` / `typecheck` checks before merging."];
@@ -92,7 +93,8 @@ export async function buildPrHandoff({ workspace, session = null, artifact = nul
     title,
     body,
     changedFileCount: changedFiles.length || ledgerLines.length,
-    verifiedPassed: verifications.some((item) => item.status === "passed"),
+    verifiedPassed: verifications.length > 0 && verifications.every((item) => item.status === "passed") &&
+      !(artifact?.changes ?? []).some((item) => item.status === "proposed" || item.status === "undone"),
     command,
     safetyNote: "Draft only. Commit, push, and PR creation remain explicit user actions.",
   };

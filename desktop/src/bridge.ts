@@ -78,9 +78,10 @@ export type ChangeLedgerItem = {
   removed: number;
   status: "proposed" | "accepted" | "discarded" | "undone";
 };
+export type CheckKind = "typecheck" | "test" | "lint" | "build";
 export type VerificationCheck = {
   id: string;
-  kind: "test" | "typecheck" | "preview";
+  kind: CheckKind | "preview";
   label: string;
   reason: string;
   requiresApproval: boolean;
@@ -94,7 +95,7 @@ export type VerificationPlan = {
 };
 export type VerificationRecord = {
   id: string;
-  kind: "test" | "typecheck" | "preview";
+  kind: CheckKind | "preview";
   status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
   exitCode: number | null;
   summary: string;
@@ -436,6 +437,7 @@ export type PreviewEvent =
   | { type: "output"; stream: "out" | "err"; text: string };
 
 export type ProjectTestPreview = {
+  kind: CheckKind;
   token: string;
   workspace: string;
   script: string;
@@ -444,6 +446,7 @@ export type ProjectTestPreview = {
 };
 export type ProjectTestLocation = Omit<SymbolLocation, "kind">;
 export type ProjectTestResult = {
+  excerpt?: string;
   status: "passed" | "failed" | "timed-out" | "cancelled" | "error";
   exitCode: number | null;
   output: string;
@@ -511,7 +514,7 @@ export type AnywayApi = {
     scaffoldPlan: (prompt: string) => Promise<ScaffoldBlueprint>;
     research: (payload: { runId?: number; request: string; activeFile?: string; files?: { name: string }[]; sessionId?: string }) => Promise<ParallelResearch>;
     verificationPlan: (changedFiles: (string | { fileName: string })[]) => Promise<VerificationPlan>;
-    fixPrompt: (payload: { kind: "test" | "typecheck"; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
+    fixPrompt: (payload: { kind: CheckKind; result: ProjectTestResult; originalRequest?: string }) => Promise<string>;
     rules: () => Promise<WorkspaceRules>;
     replacePreview: (payload: { query: string; replacement: string; matchCase?: boolean; wholeWord?: boolean }) => Promise<ReplacePreviewResult>;
     deployReadiness: () => Promise<DeployReadiness>;
@@ -558,6 +561,7 @@ export type AnywayApi = {
     onEvent: (callback: (event: PreviewEvent) => void) => Unsubscribe;
   };
   projectTest: {
+    suite: () => Promise<ProjectTestPreview[]>;
     preview: (kind?: "test" | "typecheck") => Promise<ProjectTestPreview>;
     run: (approvalToken: string) => Promise<ProjectTestResult>;
     cancel: () => Promise<boolean>;
@@ -581,7 +585,7 @@ export type AnywayApi = {
       request: string;
       mode: "Agent" | "Plan";
       activeFile: string;
-      files: { name: string; content: string }[];
+      files: { name: string; content: string; offset?: number }[];
       provider: AiProvider;
       model: string;
       focused?: FocusedEdit;

@@ -119,6 +119,7 @@ const inputSchema = z
         z.object({
           name: z.string().min(1).max(400),
           content: z.string().max(12_000),
+          offset: z.number().int().nonnegative().max(10_000_000).optional(),
         }),
       )
       .max(8),
@@ -441,7 +442,7 @@ function stepPrompt(input, observations, visible, relative, finalOnly) {
     previousTurns: input.history,
     activeFile: relative(input.activeFile),
     files: [...visible].map(([name, item]) => ({
-      name: relative(name), content: item.content, truncated: item.truncated,
+      name: relative(name), content: item.content, truncated: item.truncated, startLine: item.startLine,
     })),
     observations,
     nextStep: finalOnly ? "Return final now." : "Return one JSON action object.",
@@ -571,13 +572,19 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
     await onStep({ kind: "note", label: "Prepared locally without a model call" });
     return response;
   }
-  await Promise.all(input.files.map(async ({ name, content }) => {
+  const startLines = new Map();
+  await Promise.all(input.files.map(async ({ name, content, offset = 0 }) => {
     try {
       const disk = await files.reviewSnapshot(name);
-      if (disk.content.startsWith(content)) baselines.set(name, disk);
+      if (disk.content.startsWith(content, offset)) {
+        baselines.set(name, disk);
+        if (offset) startLines.set(name, disk.content.slice(0, offset).split("\n").length);
+      }
     } catch { /* Unreadable or stale context is never eligible for a write. */ }
   }));
   ensureWorkspace();
+  // Never send a diagnostic window that has moved on disk.
+  if (input.files.some((file) => file.offset !== undefined && !baselines.has(file.name))) throw new Error(changed);
   const observations = [];
   const used = new Set();
   const readNames = new Set();
@@ -601,7 +608,7 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
         if (!collected.has(name) || room < 100 || visible.size === 12) continue;
         const text = collected.get(name);
         const content = text.slice(0, Math.min(room, 8_000));
-        visible.set(name, { content, truncated: content.length < (baselines.get(name)?.content.length ?? text.length) });
+        visible.set(name, { content, startLine: startLines.get(name), truncated: content.length < (baselines.get(name)?.content.length ?? text.length) });
         room -= content.length;
       }
       let step;
@@ -682,6 +689,7 @@ export async function agentPropose(payload, onStep = () => {}, cancellationSigna
           const file = await files.readForAgent(target);
           ensureWorkspace();
           if (collected.has(file.name) && !files.sameReviewFile(baselines.get(file.name), file.snapshot)) throw new Error(changed);
+          startLines.delete(file.name);
           collected.set(file.name, file.content);
           baselines.set(file.name, file.snapshot);
           readNames.add(file.name);

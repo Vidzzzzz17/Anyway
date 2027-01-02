@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld("anyway", {
     onEvent: (callback) => listen("preview:event", callback),
   },
   projectTest: {
+    suite: () => invoke("project-test:suite"),
     preview: (kind = "test") => invoke("project-test:preview", kind),
     run: (approvalToken) => invoke("project-test:run", approvalToken),
     cancel: () => invoke("project-test:cancel"),

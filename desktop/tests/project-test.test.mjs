@@ -118,3 +118,40 @@ test("typecheck runs only the selected, approved script and returns a source loc
     [["value.ts", 1, 14]]);
   await assert.rejects(fs.stat(path.join(root, "hook-ran.txt")), { code: "ENOENT" });
 });
+test("suite discovers only supported checks and revokes unused approvals after failure", async (t) => {
+  const { write, runner, root } = await fixture(t);
+  await write("package.json", JSON.stringify({ scripts: {
+    test: "node check.mjs", typecheck: "node --version", lint: "node hook.mjs",
+    build: "node hook.mjs", deploy: "node hook.mjs", pretypecheck: "node hook.mjs",
+  } }));
+  const suite = await runner.previewSuite("window");
+  assert.deepEqual(suite.map((item) => item.kind), ["typecheck", "test", "lint", "build"]);
+  await assert.rejects(runner.run("another", suite[0].token), /Review/);
+  assert.equal((await runner.run("window", suite[0].token)).status, "passed");
+  await assert.rejects(runner.run("window", suite[0].token), /Review/);
+  assert.equal((await runner.run("window", suite[1].token)).status, "failed");
+  await assert.rejects(runner.run("window", suite[2].token), /Review/);
+  await assert.rejects(fs.stat(path.join(root, "hook-ran.txt")), { code: "ENOENT" });
+});
+
+test("suite requires a new review when a prior step changes the manifest", async (t) => {
+  const { write, runner, root } = await fixture(t);
+  await write("package.json", JSON.stringify({ scripts: { typecheck: "node change.mjs", test: "node check.mjs" } }));
+  await write("change.mjs", "import fs from 'node:fs'; fs.writeFileSync('package.json', JSON.stringify({scripts:{test:'node hook.mjs'}}));");
+  const [first, second] = await runner.previewSuite(1);
+  assert.equal((await runner.run(1, first.token)).status, "passed");
+  await assert.rejects(runner.run(1, second.token), /changed/);
+  await assert.rejects(fs.stat(path.join(root, "hook-ran.txt")), { code: "ENOENT" });
+});
+
+test("new review invalidates old tokens and a suite can omit unselected commands", async (t) => {
+  const { write, runner, root } = await fixture(t);
+  await write("package.json", JSON.stringify({ scripts: { test: "node hook.mjs", lint: "node --version" } }));
+  const old = await runner.preview(1);
+  const [, lint] = await runner.previewSuite(1);
+  await assert.rejects(runner.run(1, old.token), /Review/);
+  assert.equal((await runner.run(1, lint.token)).status, "passed");
+  await assert.rejects(fs.stat(path.join(root, "hook-ran.txt")), { code: "ENOENT" });
+  await write("package.json", JSON.stringify({ scripts: { deploy: "node hook.mjs" } }));
+  await assert.rejects(runner.previewSuite(1), /Add a typecheck/);
+});

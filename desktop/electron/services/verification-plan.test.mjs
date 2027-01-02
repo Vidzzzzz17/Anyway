@@ -51,3 +51,15 @@ test("generates grounded fix request from observed failure", () => {
   assert.match(request, /src\/App\.tsx:12:5/);
   assert.match(request, /Do not edit or weaken tests/);
 });
+test("repair drafts retain the first error and omit credential-like output", () => {
+  const result = { status: "failed", output: [
+    "AssertionError: wrong count", "API_KEY=private-fixture", "Authorization: Bearer not-a-real-key",
+    "https://user:private@example.com", "sk-abcdefghijklmnop", "x".repeat(8000), "end of test"
+  ].join("\n") };
+  const prompt = buildFailureFixRequest({ kind: "test", result });
+  assert.match(prompt, /AssertionError: wrong count/);
+  assert.match(prompt, /end of test/);
+  assert.match(prompt, /untrusted/);
+  assert.doesNotMatch(prompt, /private-fixture|not-a-real-key|user:private|abcdefghijklmnop/);
+  assert.ok(prompt.length <= 3600);
+});

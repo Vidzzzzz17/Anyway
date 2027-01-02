@@ -20,3 +20,14 @@ test("builds honest PR draft with observed verification evidence and gh command"
   assert.match(draft.body, /\*\*test\*\*: passed \(exit 0\)/);
   assert.match(draft.command, /^gh pr create --base main/);
 });
+test("a prior pass cannot hide a newer failure or a failed independent check", async () => {
+  const testPass = { kind: "test", status: "passed", exitCode: 0 };
+  const testFail = { kind: "test", status: "failed", exitCode: 1 };
+  const lintPass = { kind: "lint", status: "passed", exitCode: 0 };
+  const bad = await buildPrHandoff({ artifact: { verifications: [lintPass, testFail, testPass] } });
+  assert.equal(bad.verifiedPassed, false);
+  assert.doesNotMatch(bad.body, /\*\*test\*\*: passed/);
+  const good = await buildPrHandoff({ artifact: { verifications: [testPass, testFail, lintPass] } });
+  assert.equal(good.verifiedPassed, true);
+  assert.equal((await buildPrHandoff({ artifact: { verifications: [] } })).verifiedPassed, false);
+});

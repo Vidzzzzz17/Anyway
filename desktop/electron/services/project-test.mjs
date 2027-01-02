@@ -1,3 +1,4 @@
+import { diagnosticExcerpt } from "./diagnostics.mjs";
 import { stopWindowsTree } from "./windows-stop.mjs";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ function within(root, target) {
   return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
 }
 
-async function getManifest(workspace, kind) {
+async function getManifest(workspace) {
   if (!workspace) throw new Error("Open an existing project folder first.");
   const root = await fs.realpath(workspace);
   let manifest;
@@ -34,10 +35,14 @@ async function getManifest(workspace, kind) {
   let parsed;
   try { parsed = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, "")); }
   catch { throw new Error("The root package.json is not valid JSON."); }
-  const script = parsed?.scripts?.[kind];
+  return { root, scripts: parsed?.scripts ?? {}, digest: createHash("sha256").update(bytes).digest("hex") };
+}
+
+function reviewScript(manifest, kind, timeoutMs) {
+  const script = manifest.scripts[kind];
   if (typeof script !== "string" || !script.trim()) throw new Error(`This project does not declare scripts.${kind} in its root package.json.`);
   if (script.length > SCRIPT_LIMIT) throw new Error("The test script is too long to display for approval.");
-  return { root, script, digest: createHash("sha256").update(bytes).digest("hex") };
+  return { token: randomUUID(), kind, script, workspace: manifest.root, timeoutMs, command: "npm --ignore-scripts run " + kind };
 }
 
 async function outsideFile(root, candidate) {
@@ -94,22 +99,44 @@ export class ProjectTestRunner {
   async preview(owner, kind = "test") {
     this.approvals.delete(owner);
     if (kind !== "test" && kind !== "typecheck") throw new Error("Unsupported project check.");
-    const manifest = await getManifest(this.workspace(), kind);
-    const token = randomUUID();
-    this.approvals.set(owner, { ...manifest, kind, token, expiresAt: Date.now() + APPROVAL_MS });
-    return { token, workspace: manifest.root, script: manifest.script, command: `npm --ignore-scripts run ${kind}`, timeoutMs: this.timeoutMs };
+    return (await this.#review(owner, [kind]))[0];
+  }
+
+  async previewSuite(owner) {
+    return this.#review(owner);
+  }
+
+  async #review(owner, requested) {
+    if (this.active) throw new Error("A project check is already running.");
+    const batch = { remaining: new Map() };
+    this.approvals.set(owner, batch);
+    const workspace = this.workspace();
+    const manifest = await getManifest(workspace);
+    if (workspace !== this.workspace() || this.approvals.get(owner) !== batch)
+      throw new Error("Workspace or approval changed. Review the checks again.");
+    const kinds = requested ?? ["typecheck", "test", "lint", "build"].filter((kind) =>
+      typeof manifest.scripts[kind] === "string" && manifest.scripts[kind].trim());
+    if (!kinds.length) throw new Error("Add a typecheck, test, lint or build script to the root package.json first.");
+    const checks = kinds.map((kind) => reviewScript(manifest, kind, this.timeoutMs));
+    batch.expiresAt = Date.now() + APPROVAL_MS;
+    for (const { token, kind } of checks) {
+      batch.remaining.set(token, { root: manifest.root, digest: manifest.digest, kind });
+    }
+    return checks;
   }
 
   async run(owner, token) {
     if (this.active) throw new Error("Project tests are already running.");
-    const approval = this.approvals.get(owner);
-    if (!approval || typeof token !== "string" || approval.token !== token)
+    const batch = this.approvals.get(owner);
+    const approval = batch?.remaining.get(token);
+    if (!approval || typeof token !== "string")
       throw new Error("Review the project's test script before running it.");
     this.approvals.delete(owner);
-    if (approval.expiresAt <= Date.now()) throw new Error("That approval expired. Review the test again.");
+    batch.remaining.delete(token);
+    if (batch.expiresAt <= Date.now()) throw new Error("That approval expired. Review the test again.");
     const checked = async () => {
       let current;
-      try { current = await getManifest(this.workspace(), approval.kind); } catch { /* fail closed */ }
+      try { current = await getManifest(this.workspace()); } catch { /* fail closed */ }
       if (!current || current.root !== approval.root || current.digest !== approval.digest)
         throw new Error("The workspace or package.json changed. Review the test again.");
     };
@@ -122,7 +149,13 @@ export class ProjectTestRunner {
       if (state.reason) return { status: state.reason, exitCode: null, output: "", truncated: false, locations: [] };
       const result = await this.execute(state, approval.root, runtime, approval.kind);
       const locations = result.status === "failed" ? await testFailureLocations(approval.root, result.output) : [];
-      return { ...result, locations };
+      // Only a successful run can unlock the next reviewed command. Each
+      // command rechecks the original manifest immediately before spawning.
+      if (result.status === "passed" && !state.reason && batch.remaining.size && !state.disposed) {
+        batch.expiresAt = Date.now() + APPROVAL_MS;
+        this.approvals.set(owner, batch);
+      }
+      return { ...result, locations, excerpt: diagnosticExcerpt(result.output) };
     } finally {
       if (this.active === state) this.active = null;
     }
@@ -204,6 +237,7 @@ export class ProjectTestRunner {
   dispose(owner = this.active?.owner) {
     if (owner !== undefined) {
       this.approvals.delete(owner);
+      if (this.active?.owner === owner) this.active.disposed = true;
       this.stop(owner);
     }
   }

@@ -367,6 +367,7 @@ function registerIpc(win, agentSessions, taskArtifacts, updater, taskQueue, mcp)
 
   const testOwner = win.webContents.id;
   win.webContents.once("destroyed", () => projectTests.dispose(testOwner));
+  handle("project-test:suite", (event) => projectTests.previewSuite(event.sender.id));
   handle("project-test:preview", (kind, event) => projectTests.preview(event.sender.id, kind));
   handle("project-test:run", (token, event) => {
     if (debuggerSession.isRunning()) throw new Error("Stop debugging before starting a project test.");

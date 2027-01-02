@@ -26,3 +26,14 @@ test("persists plan, research, changes, verifications, and checkpoints", async (
   assert.equal(loaded.verifications[0].status, "passed");
   assert.equal(loaded.checkpoint.phase, "review");
 });
+test("accepting or undoing edits invalidates older verification evidence", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "anyway-evidence-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = createTaskArtifactStore(dir);
+  for (const status of ["accepted", "undone"]) {
+    const item = await store.recordVerification("task", { kind: "lint", status: "passed", exitCode: 0 });
+    assert.equal(item.verifications[0].kind, "lint");
+    const updated = await store.saveChanges("task", [{ fileName: "sample.ts", status }]);
+    assert.deepEqual(updated.verifications, []);
+  }
+});

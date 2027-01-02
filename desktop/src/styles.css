@@ -3989,3 +3989,30 @@ button.status-item:hover {
   box-shadow: var(--menu-shadow); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28vh; overflow: auto; user-select: text; }
 .turn-memory p { margin: 5px 0 10px; }
 .turn-memory input, .agent-file-row input, .include-file input { accent-color: var(--accent); }
+.project-test-dialog {
+  width: min(620px, 92vw); max-height: min(760px, 90vh); color: var(--text);
+  padding: 0; font-size: 12px;
+}
+.project-test-dialog[open] { display: flex; flex-direction: column; }
+.project-test-dialog .modal-header { flex: none; padding-inline: 18px; }
+.project-test-dialog .modal-body { overflow: auto; padding: 16px 18px; gap: 14px; }
+.project-test-dialog .modal-actions { padding: 12px 18px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.project-test-dialog .modal-actions > button:first-child { margin-right: auto; }
+.check-folder, .check-impact, .check-output { color: var(--text-dim); overflow-wrap: anywhere; }
+.check-list { background: var(--panel-soft); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.check-row { padding: 12px 14px; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.check-row + .check-row { border-top: 1px solid var(--border); }
+.check-heading, .check-pill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.check-heading code, .check-script, .check-impact code { font: 12px/1.5 var(--mono); }
+.check-heading:has(input), .check-impact summary, .check-output summary { cursor: pointer; }
+.check-heading input { accent-color: var(--accent); margin: 0; }
+.check-script, .check-output .terminal-output {
+  user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+  max-height: 22vh; overflow: auto; color: var(--text-dim); unicode-bidi: plaintext;
+}
+.check-output .terminal-output { margin-top: 8px; color: var(--text); }
+.check-impact code { display: block; padding: 4px 0; }
+.check-pill { margin-left: auto; gap: 5px; font-size: 11px; color: var(--text-dim); }
+.check-pill.passed { color: var(--green); }
+.check-pill.failed, .check-pill.error, .check-pill.timed-out { color: var(--red); }
+.check-row .text-button { justify-self: start; overflow-wrap: anywhere; white-space: normal; }

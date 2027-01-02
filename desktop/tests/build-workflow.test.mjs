@@ -203,3 +203,32 @@ test("static preview uses nested assets with no dev script and blocks private di
     }
   } finally { await manager.dispose(); }
 });
+test("repair uses an anchored source window and refuses stale offsets or full rewrites", async (t) => {
+  const root = await workspace(t);
+  const name = path.join(root, "counter.js");
+  const prefix = "// preserved\r\n".repeat(1200);
+  const original = "export const next = n => n - 1;\r\n";
+  await fs.writeFile(name, prefix + original);
+  let calls = 0;
+  const request = { ...payload("Repair the counter"), activeFile: name,
+    files: [{ name, content: original, offset: prefix.length }] };
+  let replaceAll = false;
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    calls++;
+    const shown = JSON.parse(JSON.parse(init.body).messages[1].content).files[0];
+    assert.equal(shown.content, original);
+    assert.equal(shown.truncated, true);
+    return answer({ action: "final", summary: "Fix increment", plan: ["Increment"],
+      files: [replaceAll ? { fileName: "counter.js", content: "export const next = 0;" } :
+        { fileName: "counter.js", edits: [{ before: "n - 1", after: "n + 1" }] }] });
+  });
+  const proposed = await agentPropose(request);
+  assert.equal(proposed.files[0].content, prefix + original.replace("n - 1", "n + 1"));
+  replaceAll = true;
+  await assert.rejects(agentPropose(request), /only saw in part/);
+  replaceAll = false;
+  const beforeStale = calls;
+  await assert.rejects(agentPropose({ ...request, files: [{ name, content: original, offset: 2 }] }), /changed/);
+  assert.equal(calls, beforeStale);
+  assert.equal(await fs.readFile(name, "utf8"), prefix + original);
+});

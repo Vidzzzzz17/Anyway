@@ -31,6 +31,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Exercise the editor and repair workflow in Chrome
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP "anyway-ui"
+          npm install --prefix $tools --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PLAY = Join-Path $tools "node_modules/playwright"
+          node scripts/check-ui.mjs
       - name: Package without publishing
         run: npx electron-builder --win --dir --publish never
         env:

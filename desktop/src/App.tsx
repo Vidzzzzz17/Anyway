@@ -1,3 +1,4 @@
+import { diagnosticWindow } from "./repair-context";
 import { requestPolicy } from "../electron/services/request-policy.mjs";
 import type { FocusedEdit } from "./bridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import {
   type ParallelResearch,
   type PlanStep,
   type PlanStepStatus,
+  type CheckKind,
   type ProjectTestResult,
   type ScaffoldBlueprint,
   type VerificationPlan,
@@ -110,7 +112,7 @@ export default function App() {
   const [view, setView] = useState<SidebarView>("files");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [projectTestOpen, setProjectTestOpen] = useState<"test" | "typecheck" | null>(null);
+  const [projectTestOpen, setProjectTestOpen] = useState<"test" | "typecheck" | "suite" | null>(null);
   const [debugFile, setDebugFile] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState("");
   const [terminalRunning, setTerminalRunning] = useState(false);
@@ -129,6 +131,7 @@ export default function App() {
   const [sentFiles, setSentFiles] = useState<string[]>([]);
   const [agentMode, setAgentMode] = useState<"Agent" | "Plan">("Agent");
   const [agentRequest, setAgentRequest] = useState("");
+  const [repairFrames, setRepairFrames] = useState<ProjectTestLocation[]>([]);
   const [extraContext, setExtraContext] = useState<string[]>([]);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>("idle");
   const [proposal, setProposalState] = useState<ReviewedProposal | null>(null);
@@ -349,7 +352,7 @@ export default function App() {
     }
   }, [activeSessionId]);
 
-  const recordVerificationResult = useCallback((kind: "test" | "typecheck", result: ProjectTestResult) => {
+  const recordVerificationResult = useCallback((kind: CheckKind, result: ProjectTestResult) => {
     const summary = result.status === "passed"
       ? `Passed${result.exitCode !== null ? ` (exit ${result.exitCode})` : ""}`
       : `${result.status}${result.locations.length ? ` · ${result.locations.length} location${result.locations.length === 1 ? "" : "s"}` : ""}`;
@@ -358,15 +361,15 @@ export default function App() {
       status: result.status,
       exitCode: result.exitCode,
       summary,
-      outputTail: result.output.slice(-1_200),
+      outputTail: result.excerpt?.slice(0, 1_200) ?? "",
       locations: result.locations.slice(0, 8).map((loc) => ({ relative: loc.relative || loc.path, line: loc.line, column: loc.column })),
     };
-    const optimistic: VerificationRecord = { ...entry, id: `${Date.now()}`, recordedAt: new Date().toISOString() };
+    const optimistic: VerificationRecord = { ...entry, id: `${kind}-${Date.now()}`, recordedAt: new Date().toISOString() };
     setVerifications((previous) => [optimistic, ...previous].slice(0, 20));
-    if (activeSessionId) {
+    if (activeSessionId && !proposal && agentPhase === "done") {
       void api.ai.artifacts.recordVerification(activeSessionId, entry).catch(() => {});
     }
-  }, [activeSessionId]);
+  }, [activeSessionId, proposal, agentPhase]);
 
   const addPreviewElementContext = useCallback((element: SelectedElement) => {
     const context = [
@@ -432,6 +435,7 @@ export default function App() {
     setAgentSteps([]);
     setSentFiles([]);
     setTurns([]);
+    setRepairFrames([]);
     setQueuedDraft(undefined);
     setIncludeHistory(true);
     setCanUndoTask(false);
@@ -466,6 +470,7 @@ export default function App() {
   }, []);
 
   const removeContext = useCallback((filePath: string) => {
+    setRepairFrames((prev) => prev.filter((frame) => frame.path !== filePath));
     setExtraContext((prev) => prev.filter((item) => item !== filePath));
   }, []);
 
@@ -475,6 +480,7 @@ export default function App() {
       setPreviewState({ status: "stopped", url: null, root: null, port: null, output: [] });
       setRoot(folder);
       setLastApplied(null);
+      setProjectTestOpen(null);
       setAllFiles([]);
       setHubOpen(false);
       ++symbolEpoch.current;
@@ -1091,40 +1097,38 @@ export default function App() {
     setReviewAudit(null);
     setVerificationPlan(null);
     setDiffState(null);
-    const files: { name: string; content: string }[] = [];
+    const files: { name: string; content: string; offset?: number }[] = [];
     const useWorkspace = !!rootRef.current && !focused && !policy.isolated && !policy.literal;
     const emptyWorkspace = useWorkspace && (await api.workspace.inspect().catch(() => null))?.empty === true;
     if (agentRequestId.current !== id) return;
     if (policy.isolated) setAgentSteps(["Prompt only · No project context or file tools"]);
     else if (emptyWorkspace) setAgentSteps(["Empty workspace · No project files to inspect"]);
     if (useWorkspace && !emptyWorkspace) {
-      const budget = 32_000;
+      const budget = 24_000;
       let spent = 0;
-      if (tab) {
-        const primaryContent = tab.content.slice(0, 12_000);
-        files.push({ name: tab.path, content: primaryContent });
-        spent += primaryContent.length;
-        for (const other of tabsRef.current.filter((item) => item.path !== tab.path)) {
-          if (files.length >= 6) break;
-          const room = Math.min(4_000, budget - spent);
-          if (room < 200) break;
-          const content = other.content.slice(0, room);
-          files.push({ name: other.path, content });
-          spent += content.length;
-        }
-      }
-      for (const extra of extraContext) {
+      // Explicitly attached sources get space before incidental open tabs.
+      const samePath = (a: string, b: string) => api.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+      const attached = [...extraContext];
+      if (tab && !attached.some((name) => samePath(name, tab.path))) attached.unshift(tab.path);
+      const candidates = [...attached, ...tabsRef.current.map((item) => item.path)];
+      for (const name of candidates) {
         if (agentRequestId.current !== id) return;
-        if (files.length >= 8) break;
-        if (files.some((file) => file.name === extra)) continue;
-        const room = Math.min(4_000, budget - spent);
-        if (room < 200) break;
+        if (files.length >= 8 || budget - spent < 200) break;
+        if (files.some((file) => samePath(file.name, name))) continue;
+        const frame = repairFrames.find((item) => samePath(item.path, name));
+        const room = Math.min(tab && samePath(name, tab.path) && attached.length <= 5 ? 8000 : 4000, budget - spent);
         try {
-          const file = await api.fs.read(extra);
-          files.push({ name: extra, content: file.content.slice(0, room) });
-          spent += Math.min(file.content.length, room);
-        } catch {
-          /* skip unreadable context files */
+          const source = tabsRef.current.find((item) => samePath(item.path, name)) ?? await api.fs.read(name);
+          const slice = frame ? diagnosticWindow(source.content, frame.line, frame.column, room)
+            : { content: source.content.slice(0, room) };
+          files.push({ name, ...slice });
+          spent += slice.content.length;
+        } catch (error) {
+          if (!frame) continue;
+          if (agentRequestId.current !== id) return;
+          setAgentPhase("idle");
+          setAgentError("Cannot use " + baseName(name) + ". " + errorMessage(error));
+          return;
         }
       }
       const found = new Set(files.map((file) => file.name));
@@ -1178,7 +1182,7 @@ export default function App() {
         emptyWorkspace,
         queueId: focused || policy.readOnly ? undefined : queueId,
         mode: policy.readOnly ? "Plan" : "Agent",
-        activeFile: files[0]?.name ?? (focused ? tab?.path ?? "" : ""),
+        activeFile: files.find((file) => file.name === tab?.path)?.name ?? files[0]?.name ?? (focused ? tab?.path ?? "" : ""),
         files,
         provider,
         model: modelId,
@@ -1186,7 +1190,10 @@ export default function App() {
         ...(focused ? { focused } : {}),
       });
       if (agentRequestId.current !== id) return;
-      if (!focused) setQueuedDraft(undefined);
+      if (!focused) {
+        setQueuedDraft(undefined);
+        setRepairFrames([]);
+      }
       if (result.sessionId) setActiveSessionId(result.sessionId);
       if (!policy.isolated && !policy.literal && !focused) {
         const summary = [result.summary, ...result.plan, result.files.length ? "Proposed for review. No files written yet." : "Read-only answer."].join("\n");
@@ -1225,7 +1232,7 @@ export default function App() {
       setAgentError(errorMessage(error));
       setAgentPhase("idle");
     }
-  }, [agentMode, agentRequest, extraContext, privateMode, proposal, agentPhase, dismissStarter, turns, includeHistory, queueId]);
+  }, [agentMode, agentRequest, extraContext, repairFrames, privateMode, proposal, agentPhase, dismissStarter, turns, includeHistory, queueId]);
 
   const resumeAgentTask = useCallback((request: string, mode?: "Agent" | "Plan", isolated?: boolean, taskId?: string) => {
     if (agentPhase === "thinking" || proposal) {
@@ -1277,6 +1284,14 @@ export default function App() {
       });
       setActivePath(written[0].path);
       appliedSession.current = proposal.sessionId ?? null;
+      setVerifications([]);
+      const epoch = ++agentRequestId.current;
+      setVerificationPlan(null);
+      if (!lastRequest || !requestPolicy(lastRequest, "Agent").literal) {
+        void api.workspace.verificationPlan(written.map((entry) => entry.path))
+          .then((plan) => { if (agentRequestId.current === epoch) setVerificationPlan(plan); })
+          .catch(() => {});
+      }
       setCanUndoTask(true);
       setLastApplied(written.flatMap(({ path, after }) => {
         const before = changes.find((change) => change.path === path)!.expected;
@@ -1348,6 +1363,7 @@ export default function App() {
         }),
       );
       const remaining = lastApplied.filter((change) => !written.some((entry) => entry.path === change.path));
+      setVerifications([]);
       setLastApplied(remaining.length ? remaining : null);
       setCanUndoTask(remaining.length > 0);
       setTurns([]);
@@ -1523,6 +1539,11 @@ export default function App() {
           },
         },
         {
+          label: "Verify changes",
+          disabled: !root || terminalRunning,
+          onSelect: () => setProjectTestOpen("suite"),
+        },
+        {
           label: "Review project test…",
           disabled: !root || terminalRunning,
           onSelect: () => setProjectTestOpen("test"),
@@ -1581,7 +1602,7 @@ export default function App() {
     File: { "Open Folder…": "workspace project", "Save": "write file", "Settings…": "preferences" },
     View: { "Toggle Word Wrap": "wrap lines", "Toggle Sidebar": "panel", "Toggle Terminal": "console" },
     Go: { "Go to File…": "quick open", "Go to Symbol in File…": "outline functions classes headings", "Go Back": "jump history", "Go Forward": "jump history", "Go to Line/Column…": "jump line column", "Agent Chat": "assistant", "Explorer": "files", "Search": "find in files", "Source Control": "git changes" },
-    Run: { "Review project test…": "npm test", "Review project typecheck…": "tsc compiler errors", "Debug saved JavaScript file…": "node breakpoint" },
+    Run: { "Verify changes": "checks test typecheck lint build", "Review project test…": "npm test", "Review project typecheck…": "tsc compiler errors", "Debug saved JavaScript file…": "node breakpoint" },
     Terminal: { "Clear Terminal": "console output" },
   };
   const commands: WorkspaceCommand[] = menus.flatMap(({ label: group, items }) => items.flatMap((item) => {
@@ -2009,8 +2030,8 @@ export default function App() {
                       {lastApplied.some((file) => /\.(html?|css|[jt]sx)$/i.test(file.path)) && (
                       <button type="button" className="undo-chip" onClick={() => setSurface("preview")}>Preview changes</button>
                     )}
-                    <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("test")} disabled={terminalRunning}>
-                        Review test…
+                    <button type="button" className="project-test-after-edit undo-chip" onClick={() => setProjectTestOpen("suite")} disabled={terminalRunning}>
+                        Verify changes
                       </button>
                     </>
                   ) : null}
@@ -2149,16 +2170,21 @@ export default function App() {
           kind={projectTestOpen}
           onClose={() => setProjectTestOpen(null)}
           onResult={recordVerificationResult}
-          onFixFailure={(kind, result) => {
+          unsaved={tabs.some((tab) => tab.content !== tab.saved)}
+          matchedTests={canUndoTask ? verificationPlan?.matchedTests : undefined}
+          onFixFailure={proposal || agentPhase === "thinking" || privateMode ? undefined : async (kind, result) => {
+            const current = rootRef.current;
+            const epoch = agentRequestId.current;
+            const prompt = await api.workspace.fixPrompt({ kind, result, originalRequest: lastRequest ?? "" });
+            if (rootRef.current !== current || agentRequestId.current !== epoch) return;
             setProjectTestOpen(null);
-            void api.workspace.fixPrompt({ kind, result, originalRequest: lastRequest ?? "" })
-              .then((prompt) => {
-                setSurface("chat");
-                changeMode("Agent");
-                setAgentRequest(prompt);
-                requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
-              })
-              .catch((error) => setNotice(errorMessage(error)));
+            setSurface("chat");
+            changeMode("Agent");
+            setQueuedDraft(undefined);
+            setRepairFrames(result.locations);
+            setExtraContext([...new Set(result.locations.map((frame) => frame.path))].slice(0, 4));
+            setAgentRequest((draft) => draft.trim() ? draft.trim() + "\n\n" + prompt : prompt);
+            requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
           }}
           onOpenFrame={async (frame: ProjectTestLocation) => {
           const tab = tabsRef.current.find((item) =>

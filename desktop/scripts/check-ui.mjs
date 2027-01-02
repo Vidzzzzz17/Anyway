@@ -16,6 +16,9 @@ const hooks = registerHooks({ resolve(s, c, n) {
         return n(s, c);
     } });
 const load = (p) => import(pathToFileURL(path.resolve('electron/services/' + p + '.mjs')));
+const { ProjectTestRunner } = await load('project-test');
+const { buildFailureFixRequest } = await load('verification-plan');
+const runner = new ProjectTestRunner(() => root);
 const files = await load('files'), ai = await load('ai'), app = await load('app-scaffold');
 hooks.deregister();
 let root;
@@ -24,8 +27,11 @@ let page;
 try {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'anyway-ui-'));
     page = await browser.newPage({ viewport: { width: 1280, height: 780 } });
-    page.setDefaultTimeout(10000);
-    page.on('pageerror', e => console.log("ERROR", e.message.slice(0, 260)));
+    page.setDefaultTimeout(process.env.CI ? 30000 : 15000);
+    page.on('pageerror', e => {
+        console.log("ERROR", e.message.slice(0, 260));
+        process.exitCode = 1;
+    });
     page.on('console', c => { if (c.type() === 'error')
         console.log('Console', c.text().slice(0, 250)); });
     const settings = { theme: 'light', autoOpenFolder: true, lastFolder: root, model: 'gemini-3.5-flash-lite', provider: 'gemini', geminiKeySet: true, defaultMode: 'Agent', fontSize: 13, recentFolders: [] };
@@ -36,6 +42,13 @@ try {
     globalThis.fetch = async (_, init) => {
         let request = JSON.parse(JSON.parse(init.body).messages[1].content);
         providerRequests.push(request);
+        if (request.request.includes("failing test check")) {
+            assert(request.files.some(file => file.name === "counter.js" && file.startLine > 1 && file.content.includes("n - 1")));
+            return Response.json({ choices: [{ message: { content: JSON.stringify({
+                action: "final", summary: "Increment the counter.", plan: ["Fix the sign."],
+                files: [{ fileName: "counter.js", edits: [{ before: "n - 1", after: "n + 1" }] }],
+            }) } }] });
+        }
         if (request.request.includes("busy"))
             return Response.json([{ error: { status: "UNAVAILABLE" } }], { status: 503 });
         return Response.json({ choices: [{ message: { content: JSON.stringify({ action: "final", summary: "4", plan: ["Check the sum."], files: [] }) } }] });
@@ -44,7 +57,7 @@ try {
         calls.push(s);
         switch (s) {
             case 'settings.get': return settings;
-            case 'app.info': return { version: '0.2.2' };
+            case 'app.info': return { version: '0.2.3' };
             case 'ai.models': return { models: [{ id: settings.model, provider: 'gemini', name: 'Gemini 3.5 Flash-Lite', free: true }], ollama: { available: false }, providers: [] };
             case 'dialog.openFolderAt': return { ...await files.openFolderAt(root), name: 'Studio' };
             case 'git.status': return { isRepo: false, files: [], branch: '' };
@@ -58,6 +71,12 @@ try {
             case 'fs.list': return files.listDir(root);
             case 'fs.listAll': return files.listAll();
             case 'fs.applyReviewed': return files.applyReviewed(args[0]);
+            case 'fs.rank': return [];
+            case 'workspace.research': return { roles: [], promptContext: "" };
+            case 'workspace.fixPrompt': return buildFailureFixRequest(args[0]);
+            case 'projectTest.suite': return runner.previewSuite(1);
+            case 'projectTest.run': return runner.run(1, args[0]);
+            case 'projectTest.cancel': return runner.stop(1);
             case 'workspace.inspect': return app.inspectWorkspace(root);
             case 'workspace.scaffoldPlan': return app.planAppScaffold(root, args[0]);
             case 'workspace.verificationPlan': return { checks: [] };
@@ -139,6 +158,42 @@ try {
     assert.equal(created.length, 2);
     assert(!created.includes("app.js"));
     console.log("PASS phone preview and partial acceptance");
+    // Run real checks and apply a reviewed edit using a simulated proposal.
+    const sample = path.join(root, "counter.js");
+    await fs.writeFile(sample, "// padding to exercise long files\n".repeat(601) + "module.exports = n => n - 1;\n");
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: {
+        typecheck: "node --check counter.js", test: "node check.cjs", build: "node should-not-run.cjs"
+    }}));
+    await fs.writeFile(path.join(root, "check.cjs"), [
+        "if (require('./counter.js')(2) !== 3) {",
+        "  console.error('API_KEY=fixture-do-not-share');",
+        "  console.error('AssertionError: expected 3');",
+        "  console.error('    at ./counter.js:602:21');",
+        "  process.exitCode = 1;",
+        "}",
+    ].join("\n"));
+    await click("Verify changes");
+    await wait("npm --ignore-scripts run build");
+    assert(!(await page.getByRole("checkbox", { name: "Include build" }).isChecked()));
+    await click("Run selected (2)");
+    await wait("1 of 2 passed");
+    await wait("counter.js:602:21");
+    await click("Draft repair");
+    const repair = await page.locator(".composer-input").inputValue();
+    assert.match(repair, /AssertionError: expected 3/);
+    assert.doesNotMatch(repair, /fixture-do-not-share/);
+    assert.match(await fs.readFile(sample, "utf8"), /n - 1/);
+    await page.locator(".composer-input").press("Enter");
+    await wait("Proposed changes");
+    assert.match(await fs.readFile(sample, "utf8"), /n - 1/);
+    await click("Accept");
+    await wait("Undo last change");
+    assert.equal(await fs.readFile(sample, "utf8"), "// padding to exercise long files\n".repeat(601) + "module.exports = n => n + 1;\n");
+    await click("Verify changes");
+    await click("Run selected (2)");
+    await wait("2 of 2 passed");
+    await page.getByRole("dialog").getByRole("button", {name: "Close", exact: true}).click();
+    console.log("PASS real npm failure, redacted repair draft, reviewed edit and passing rerun");
     await page.locator('[title="New file"]').click();
     await page.locator('#new-entry-name').fill('manual.txt');
     await page.locator('#new-entry-name').press('Enter');
@@ -175,6 +230,7 @@ catch (e) {
     process.exitCode = 1;
 }
 finally {
+    runner.dispose();
     files.stopWatch();
     await browser.close();
     if (root)

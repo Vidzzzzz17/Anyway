@@ -60,7 +60,7 @@ type Props = {
   reviewAudit: ReviewAudit | null;
   verificationPlan: VerificationPlan | null;
   verifications: VerificationRecord[];
-  onRunVerification: (kind: "test" | "typecheck") => void;
+  onRunVerification: (kind: "suite") => void;
   blueprint: ScaffoldBlueprint | null;
   onApplyBlueprint: (blueprint: ScaffoldBlueprint) => void;
   onDismissBlueprint: () => void;
@@ -492,11 +492,11 @@ export function ChatView(props: Props) {
             {props.verifications.length > 0 ? (
               <div className="verify-evidence" aria-label="Observed verification evidence">
                 <div className="verify-evidence-head">Observed verification</div>
-                {props.verifications.slice(0, 4).map((record) => (
+                {props.verifications.filter((item, index, rows) => rows.findIndex((row) => row.kind === item.kind) === index).map((record) => (
                   <div key={record.id} className={`verify-evidence-row is-${record.status}`}>
                     <span className="verify-kind">{record.kind}</span>
                     <span className="verify-status">{record.status}{record.exitCode !== null ? ` (${record.exitCode})` : ""}</span>
-                    <span className="verify-summary">{record.summary}</span>
+                    <span className="verify-summary" title={record.outputTail}>{record.outputTail?.split("\n").filter(Boolean).at(-1) || record.summary}</span>
                   </div>
                 ))}
               </div>
@@ -508,11 +508,11 @@ export function ChatView(props: Props) {
                 <span>{props.resultText}</span>
                 {props.canUndo && props.changeLedger.some((item) => item.status === "accepted" && /\.html?$|\.[jt]sx$|\.css$/i.test(item.fileName)) &&
                   <button type="button" className="chip-button" onClick={props.onOpenPreview}><Monitor size={12} /> Preview</button>}
-                {props.canUndo && props.verificationPlan?.checks.filter((check) => check.kind !== "preview").map((check) => (
-                  <button key={check.id} type="button" className="text-button" onClick={() => props.onRunVerification(check.kind as "test" | "typecheck")}>
-                    Review {check.kind}…
+                {props.canUndo && props.verificationPlan?.checks.some((check) => check.kind !== "preview") && (
+                  <button type="button" className="chip-button" onClick={() => props.onRunVerification("suite")}>
+                    <ListChecks size={12} /> Verify changes
                   </button>
-                ))}
+                )}
                 {props.canUndo ? (
                   <button type="button" className="text-button agent-undo" onClick={props.onUndo}>
                     Undo
